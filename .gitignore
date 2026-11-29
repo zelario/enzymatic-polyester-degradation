@@ -32,7 +32,6 @@ models/*.pt
 models/*.bin
 models/*.onnx
 *.h5
-*.npy
 *.npz
 
 # IDE & OS
@@ -46,3 +45,4 @@ desktop.ini
 *.gdoc
 *.gsheet
 *.gslides
+log.md

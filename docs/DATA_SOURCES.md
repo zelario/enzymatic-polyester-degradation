@@ -1,74 +1,33 @@
 # Data Sources
 
-This project combines enzyme data with polymer chemistry data to study whether
-sequence-based predictors can generalize across unseen enzyme families and new
-polymer chemistries.
+This project uses sequence data from **PAZy** and **UniProt Swiss-Prot** to build a balanced dataset of verified PET-degrading enzymes and microbial biological negative controls.
 
-## Enzyme and organism sources
+---
 
-| Source | Information provided | Use in the project |
-| --- | --- | --- |
-| PAZy | Biochemically verified plastic-active enzymes | Primary source of positive enzyme records, particularly for PET and PUR degradation |
-| PlasticDB | Reported enzymes, organisms and plastic-degradation information | Additional reported enzymes and organisms, and possible experimental negative evidence |
-| PMBD | Further reported enzymes and organisms | Additional evidence and cross-checking of enzyme and organism annotations |
-| UniProt | Amino acid sequences and protein metadata | Retrieval of protein sequences and accession-associated annotations |
+## 1. Positive Enzymes: PAZy (`data/raw/pazy/pazy_proteins.json`)
 
-PAZy contains 477 unique entries of biochemically verified plastic-active
-enzymes. Its reported activities cover multiple polymers, with PET and PUR
-among the relevant substrate groups for this project.
+* **Source:** Plastics-Active Enzymes Database ([pazy.eu](https://pazy.eu/)) — manually curated catalog of biochemically verified plastic-active enzymes.
+* **Records used:** Out of 505 raw records (485 distinct canonical amino acid sequences), we retain only the **317 enzymes with verified PET degradation activity** (`reported_on_pet == 1`).
+* **Excluded entries:** The remaining 168 PAZy enzymes annotated only on other plastics (e.g., PA, PUR, PLA) are excluded rather than labeled as negatives, because the absence of a PET report does not prove experimental inactivity.
 
-PlasticDB and PMBD provide further reported enzymes and organisms. They must be
-used alongside their experimental substrate and assay information. A database
-record or the absence of a database annotation is not sufficient to establish
-that an enzyme is inactive.
+---
 
-## Polymer sources
+## 2. Negative Controls: UniProt Swiss-Prot (`data/raw/uniprot/uniprot_esterase_negatives.tsv`)
 
-The polymer side will be represented by repeat-unit chemistry:
+* **Source:** UniProtKB/Swiss-Prot REST API (`rest.uniprot.org`).
+* **Query criteria:**
+  * `reviewed:true` (manually curated Swiss-Prot entries)
+  * `ec:3.1.1.*` (carboxylic ester hydrolases — the same general enzyme class as PETases/cutinases, acting on natural soluble esters)
+  * `taxonomy_id:2 OR taxonomy_id:4751` (Bacteria and Fungi only, matching the microbial origin of PAZy PETases)
+  * `length:[200 TO 450]` (matching the core sequence length distribution of PAZy PETases)
+* **Filtering & Balance:** Any sequence or UniProt accession overlapping with PAZy is removed, and 317 non-canonical-free sequences are sampled (`pet_degradation_label = 0`) to form an exact 50/50 dataset (**634 sequences total** in `data/processed/curated/curated_pet_dataset.csv`).
+* **Limitation:** These controls represent *putative biological hard negatives* (well-characterized microbial esterases absent from PAZy) rather than enzymes experimentally assayed as inactive on PET in wet-lab tests.
 
-* RDKit will generate interpretable repeat-unit descriptors from polymer
-  structures.
-* polyBERT may provide optional polymer embeddings as an alternative or
-  additional representation.
+---
 
-Polymer structures must be selected and documented individually. PUR is a
-polymer family with varied formulations and should not be represented by an
-unsupported universal structure.
+## 3. Computational Tools Used on the Dataset
 
-## UniProt sequences
-
-UniProt should provide amino acid sequences for enzyme entries that have
-corresponding accessions. Sequence records should be checked for:
-
-* missing or incomplete sequences;
-* internal whitespace and formatting;
-* canonical amino acid symbols;
-* sequence duplicates;
-* consistency between the accession and the reported enzyme.
-
-## Negative results
-
-Negative labels require explicit evidence that an enzyme was tested against a
-specific polymer and produced a negative assay result under documented
-conditions. They must not be inferred from:
-
-* activity reported for a different polymer;
-* the absence of a substrate annotation;
-* a missing record in another database;
-* protein domains or catalytic motifs alone.
-
-## Computational tools
-
-| Tool | Purpose |
-| --- | --- |
-| MMseqs2 | Cluster enzymes by sequence similarity and create groups for held-out splits |
-| RDKit | Calculate descriptors from validated polymer repeat-unit structures |
-| polyBERT | Optionally represent polymer repeat units as embeddings |
-
-MMseqs2 is a clustering tool, not a biological data source. Clusters should
-keep all sequence members in the same training or held-out partition to reduce
-homology leakage. The sequence identity and coverage thresholds used for
-clustering must be reported.
-
-The MMseqs2 groups are operational sequence-similarity clusters, not
-necessarily established enzyme-family boundaries.
+| Tool | Purpose | Output |
+| :--- | :--- | :--- |
+| **MMseqs2** | Cluster the 634 curated sequences at **70%**, **50%**, and **30%** identity (`-c 0.8 --cov-mode 0`) for homology-reduced `StratifiedGroupKFold` splits | `data/processed/clustering/curated_pet_clusters.csv` |
+| **ESM-2 (`esm2_t33_650M_UR50D`)** | Extract frozen mean-pooled 1280-dim embeddings from the final layer (`Layer -1`) | `data/processed/embeddings/esm2_t33_650M_UR50D_layerneg1.npy` |

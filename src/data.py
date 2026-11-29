@@ -167,21 +167,22 @@ def extract_pazy_pet_positives(pazy_dataset: pd.DataFrame) -> pd.DataFrame:
 
 
 def fetch_uniprot_negative_hydrolases(
-    max_records: int = 400,
-    min_length: int = 150,
-    max_length: int = 800,
+    max_records: int = 500,
+    min_length: int = 200,
+    max_length: int = 450,
     cache_path: str | Path = RAW_UNIPROT_NEGATIVES_PATH,
 ) -> pd.DataFrame:
     """
-    Downloads reviewed carboxylic ester hydrolases (EC 3.1.1.*) from UniProt
-    Swiss-Prot to serve as non-plastic biological negative controls.
-    Caches the raw TSV locally for reproducible execution.
+    Downloads reviewed microbial (Bacteria/Fungi) carboxylic ester hydrolases
+    (EC 3.1.1.*) from UniProt Swiss-Prot to serve as hard biological negative controls
+    matching the taxonomic domain and length range of PAZy PETases.
     """
     cache_file = Path(cache_path)
     if not cache_file.exists():
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         query_string = (
             f"(ec:3.1.1.*) AND (reviewed:true) "
+            f"AND (taxonomy_id:2 OR taxonomy_id:4751) "
             f"AND (length:[{min_length} TO {max_length}])"
         )
         encoded_query = urllib.parse.quote(query_string)

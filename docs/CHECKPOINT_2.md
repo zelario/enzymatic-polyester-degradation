@@ -1,79 +1,118 @@
-# Checkpoint 2: Homology Clustering, Model Comparison & Evaluation
+# Checkpoint 2: Homology Evaluation, Feature Engineering & Progress Log
 
-**Course:** Introduction to Bioinformatics (2026/27)  
-**Topic:** Enzymatic Degradation of Polyesters  
+## 1. Project Setup
 
----
-
-## 1. Research Question
-
-> **"How accurately can sequence-based models predict enzymatic PET degradation across remote homology enzyme clusters?"**
-
-To evaluate true generalization to unseen enzyme families without homology leakage, we enforce **homology-reduced splits** via **MMseqs2** on a balanced, curated dataset of verified PET degraders and biological negative controls.
+* **Research Question:** How accurately can sequence-based models predict enzymatic PET degradation across remote homology enzyme clusters?
+* **Working Dataset (`data/processed/clustering/curated_pet_clusters.csv`):** 634 sequences (balanced 50/50):
+  * **317 Positives:** PAZy-verified PET-active enzymes (cutinases, PETases, $\alpha/\beta$-hydrolase lipases/esterases).
+  * **317 Microbial Hard Negatives:** Reviewed UniProt Swiss-Prot **bacterial and fungal** carboxylic ester hydrolases (`EC 3.1.1.*`, `200–450` aa), with zero sequence or accession overlap with PAZy.
+* **Evaluation Protocol:** 5-fold `StratifiedGroupKFold` over MMseqs2 clusters at **70%** (370 clusters), **50%** (240 clusters), and **30%** (153 clusters) sequence identity to prevent homology leakage and test generalization to unseen enzyme families.
 
 ---
 
-## 2. Dataset Curation & Analysis Pipeline
+## 2. Biology: What Separates PET Hydrolases from Ordinary Esterases
 
-1. **Dataset Curation (`notebooks/01_data_curation.ipynb`):**
-   - **Verified Positives (317):** Retain only PAZy enzymes with verified PET degradation (`reported_on_pet == 1`). The 168 PAZy enzymes annotated only on other plastics (e.g., PA, PUR, PLA) are **excluded** rather than falsely labeled as `0`, because "not reported" is not experimental inactivity.
-   - **Biological Hard Negatives (317):** Retrieve reviewed carboxylic ester hydrolases (`EC 3.1.1.*`, 150–800 amino acids) from **UniProt Swiss-Prot** (`data/raw/uniprot/uniprot_esterase_negatives.tsv`), excluding any sequence or accession overlapping with PAZy. Using natural esterases of matching length forces the classifier to learn PET-specific determinants rather than trivially separating enzymes from random non-enzymatic proteins.
-   - **Output:** Balanced 634-sequence dataset (`data/processed/curated/curated_pet_dataset.csv`).
+Both positive PETases and negative `EC 3.1.1.*` esterases are $\alpha/\beta$-hydrolases containing a Ser-His-Asp catalytic triad and a `GxSxG` nucleophilic elbow motif. Therefore, **the presence of the catalytic motif alone does not discriminate**. Candidate differences from structural literature include:
 
-2. **Sequence Clustering (`notebooks/02_homology_clustering.ipynb`):**
-   - Export all 634 curated sequences (positives + negative controls) to FASTA format.
-   - Cluster sequences using **MMseqs2** (`createdb` $\rightarrow$ `cluster` $\rightarrow$ `createtsv`, coverage `0.8`, `--cov-mode 0`) at three progressively stricter sequence identity thresholds: **70%**, **50%**, and **30%** (the homology *twilight zone*).
-   - Save cluster assignments (`data/processed/clustering/curated_pet_clusters.csv`) for reproducible group-aware evaluation.
-
-3. **Feature Engineering (Current Focus — Before Final Modeling):**
-   - *Working input file:* `data/processed/clustering/curated_pet_clusters.csv` (634 sequences: 317 PET positives + 317 UniProt `EC 3.1.1.*` controls, with MMseqs2 cluster IDs at 70%, 50%, and 30%).
-   - *Rationale:* Simple Amino Acid Composition (AAC) and exploratory models from the initial setup were purely preliminary sanity checks. Our current focus is designing **biologically meaningful enzyme features** before selecting and training the final two models:
-     1. **Physicochemical & Biophysical Properties:** Hydrophobicity (GRAVY — critical for binding hydrophobic PET), Aromaticity (Trp/Tyr/Phe involved in $\pi$-stacking with terephthalate rings), Isoelectric Point (pI), Net Charge, Instability Index, and Aliphatic Index.
-     2. **Sequence-Order & Catalytic Motifs:** Dipeptide Composition (400-dim) and conserved catalytic signatures (such as the $\alpha/\beta$-hydrolase nucleophilic elbow motif `GxSxG` and disulfide-forming cysteine counts/patterns).
-     3. **Evolutionary / Structural Embeddings (Optional):** Pre-trained Protein Language Model embeddings (e.g., ESM-2) to capture remote homology context.
-
-4. **Homology-Aware Cross-Validation & Model Selection (Next Step):**
-   - Use `StratifiedGroupKFold` (5 folds) with MMseqs2 `cluster_id` as the grouping variable so no sequence cluster is shared between training and validation folds.
-   - Select and compare at least two models (e.g., `RandomForestClassifier`, `LogisticRegression`, or Gradient Boosting — final selection to be decided after feature engineering).
+| Characteristic | Biological Reason | Sequence-Level Signal |
+| :--- | :--- | :--- |
+| **Open active site, no lid** | PET is an insoluble solid polymer; true lipases carry lids | Shorter length, fewer loop insertions |
+| **Aromatic subsite** | $\pi\text{--}\pi$ stacking with the terephthalate ring | Enriched F/W/Y/H near the active site |
+| **Oxyanion hole context** | Stabilizes the tetrahedral reaction intermediate | Local biochemical context around `GxSxG` |
+| **C-terminal disulfide bonds** | Thermal stability and active-site rigidity | Cysteine count, parity, C-terminal spacing |
+| **Thermostability** | PET softens near its glass transition ($T_g \approx 65\text{--}70^\circ\text{C}$) | GRAVY, Arg/(Arg+Lys), IVYWREL, Pro, Gly |
+| **Triad architecture** | Relative spacing of Ser/Asp/His | Relative position of `GxSxG` and distance to C-terminus |
 
 ---
 
-## 3. Results
+## 3. Feature Engineering Roadmap (By Priority)
 
-*Table to be populated after running the homology-split evaluation:*
+### Tier 1: Fast, Alignment-Free, Biologically Interpretable
+1. **Global physicochemical properties:** GRAVY (hydrophobicity), pI, aromaticity, instability index, net charge at pH 7.0, and predicted secondary structure fractions (`Bio.SeqUtils.ProtParam`).
+2. **Region-wise composition (N-terminus, core, C-terminus):** Prevents global AAC from diluting C-terminal and signal-peptide differences.
+3. **Cysteine features:** Total count, parity (even/odd), count in the last ~60 residues, spacing between the last two cysteines, and relative position of the C-terminal cysteine.
+4. **`GxSxG` local window features:** Relative position of the nucleophilic Ser, distance to the C-terminus, and window physicochemical properties (aromaticity, hydrophobicity, volume) rather than rigid residue identities.
+5. **CTD descriptors (Composition / Transition / Distribution):** Hydrophobicity, polarity, and charge group patterns along the sequence.
+6. **Reduced-alphabet dipeptides (3–7 physicochemical classes):** Avoids the high sparsity of a full 400-dimensional dipeptide matrix on 634 samples.
+7. **Autocorrelation (Moran/Geary)** on AAindex scales.
 
-| Split Strategy | Identity Threshold | Model & Features | Accuracy | F1-Score | ROC-AUC | PR-AUC |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: |
-| **Cluster Split (MMseqs2)** | 70% | Logistic Regression (AAC) | *TBD* | *TBD* | *TBD* | *TBD* |
-| **Cluster Split (MMseqs2)** | 70% | Random Forest (AAC) | *TBD* | *TBD* | *TBD* | *TBD* |
-| **Cluster Split (MMseqs2)** | 50% | Random Forest (AAC) | *TBD* | *TBD* | *TBD* | *TBD* |
-| **Cluster Split (MMseqs2)** | 30% | Random Forest (AAC) | *TBD* | *TBD* | *TBD* | *TBD* |
-| **Cluster Split (MMseqs2)** | 30% | Model + Dipeptide / ESM-2 | *TBD* | *TBD* | *TBD* | *TBD* |
+### Tier 2: Remote Homology Representation
+8. **Protein Language Model Embeddings (`ESM-2`):** Frozen mean-pooled representations (excluding `<cls>` and `<eos>` tokens), extracted on Google Colab GPU and saved to `.npy` for fast local evaluation.
 
----
-
-## 4. Identified Limitations
-
-1. **Single-Polymer Scope Limits Polymer-Side Chemistry Modeling:** Focusing primary training exclusively on PET (because other polymers in PAZy have insufficient sample sizes for multi-fold homology splits: PUR = 53, PLA = 45, PBAT = 21) restricts direct polymer-side descriptor modeling (e.g., RDKit repeat-unit features), since the substrate is constant across all 634 training records. Chemical analysis therefore shifts to enzyme physicochemical properties (aromaticity, hydrophobicity/GRAVY, charge) and mechanistic contrast against natural soluble esters.
-2. **Putative Background Negatives vs. Assayed Negatives:** Because PAZy and PlasticDB do not systematically archive negative laboratory assays, the 317 UniProt Swiss-Prot `EC 3.1.1.*` controls represent *putative biological hard negatives* (well-characterized natural esterases absent from PAZy) rather than enzymes experimentally proven inactive on PET in wet-lab assays.
-3. **Loss of Sequence Order in AAC:** Global amino acid composition discards positional information and cannot explicitly detect conserved catalytic motifs (such as the `GxSxG` nucleophilic elbow or the `Ser-His-Asp` catalytic triad).
-4. **Cluster Size Skew at Strict Thresholds:** At 30% sequence identity, some enzyme families form large clusters while others become singletons, which can introduce variance across `StratifiedGroupKFold` test folds.
-5. **Operational Clusters vs. Structural Families:** MMseqs2 clusters reflect primary sequence similarity; remote structural homologues within the $\alpha/\beta$-hydrolase fold may share <25% sequence identity yet retain conserved active-site geometry.
+### Tier 3: Optional Controls
+9. Signal peptide prediction as a shortcut-control feature only.
+10. Fold-restricted HMM/PSSM profiles (only if computed strictly inside each training fold).
 
 ---
 
-## 5. Planned Exploratory Extension (Final Evaluation)
+## 4. Literature Context (Verify Citations Before Final Report)
 
-* **Zero-Shot Cross-Polymer Chemistry Study:** As a secondary exploratory analysis using the PET-trained models, evaluate zero-shot recognition on the excluded PAZy non-PET enzymes to test whether sequence features learned on aromatic PET transfer better to **aromatic/cyclic polyesters** (PBAT, PEF) than to **aliphatic polyesters** (PLA, PBS) or **polyurethanes** (PUR).
+| Study | Approach | Key Result |
+| :--- | :--- | :--- |
+| **PED** (Jiang et al., 2023) | 13 classifiers on encoded sequence features | Tree-based boosting best (~90.2% accuracy); small dataset (129 sequences), only first 100 aa |
+| **PEPIC** (Appl. Environ. Microbiol., 2026) | CNN on one-hot sequences | F1 0.989 in CV dropping to 0.757 on diverse curated set; saliency highlights nucleophilic elbow |
+| **InterPET** (bioRxiv preprint, 2026) | ESM-2 / ProtT5 / AAC-CTD vs. boosting / RF / GraphSAGE | Embeddings (F1 0.825–0.91) outperform handcrafted AAC/CTD (F1 0.753); Proline and solvent accessibility top SHAP features |
+| **PETML** (Norton-Baker et al., 2025) | Embeddings + ridge regression, pHMM | ESM1v mean-pool + ridge best in CV (Spearman ~0.54); 55% hit rate |
+| **PlasticEnz** (PLoS Comput. Biol., 2026) | Boosting / small NN with cluster-based splits | F1 > 0.7 for PET with ML alone |
+| **AhPETase** (Adv. Sci., 2026) | Fine-tuned ESM-1b | Discovered active PETase with <50% identity to known enzymes; non-canonical subsite residues |
+
+**Key Take-aways:**
+* No reviewed study combines `EC 3.1.1.*` biological hard negatives with strict 70%/50%/30% MMseqs2 cluster splits.
+* Embeddings consistently outperform handcrafted features, though performance drops as sequence diversity increases.
+* Rigid motif rules can fail under remote homology because non-canonical PETases use alternative subsite residues.
+* Negative label noise remains the main data limitation ("untested on PET" $\neq$ "experimentally inactive").
 
 ---
 
-## 6. Deliverable Status
+## 5. Methodological Risks & Safeguards
 
-- [x] Research question scoped to PET degradation across remote homology clusters.
-- [x] Dataset curation notebook created (`notebooks/01_data_curation.ipynb`) with verified PET positives and UniProt Swiss-Prot `EC 3.1.1.*` negative controls.
-- [x] Homology clustering notebook created (`notebooks/02_homology_clustering.ipynb`).
-- [x] Curated dataset and MMseqs2 clusters generated (`data/processed/clustering/curated_pet_clusters.csv`).
-- [ ] `StratifiedGroupKFold` evaluation run end-to-end across all thresholds.
-- [ ] At least two methods/representations compared under homology-reduced splits.
-- [ ] Final metrics, plots, and limitation analysis populated above.
+* **Shortcut learning:** Sequence length, signal peptides, or taxon biases can separate classes without catalytic biology. Always run control baselines (`length-only`, `AAC-only`, signal peptide-only).
+* **Inconsistent processing:** Mature protein vs. signal-peptide-containing sequences between positives and negatives.
+* **Data leakage:** Standardizers (`StandardScaler`), PCA, feature selection, anisotropy correction (mean-centering), and any HMM must be fitted strictly inside each training fold using `sklearn.pipeline.Pipeline`.
+* **ESM-2 pretraining overlap:** ESM-2 was pretrained on UniRef50, which includes homologues of test enzymes. Although unsupervised, "unseen family" differs from MMseqs2 strict holdouts and must be noted as a limitation.
+* **Dimensionality:** 634 samples vs. 640–1280-dim embeddings requires strong L2 regularization or inside-fold PCA.
+* **Metrics:** Report **MCC** and **PR-AUC** alongside **ROC-AUC**, **F1-Score**, and **Accuracy**.
+
+---
+
+## 6. Experimental Design & Future Extensions
+
+**Two Representations $\times$ Three Classifiers $\times$ Three Identity Thresholds (70%, 50%, 30%)**
+
+| Representation | Logistic Regression | HistGradientBoosting | SVM (RBF) |
+| :--- | :---: | :---: | :---: |
+| **Handcrafted Biological Features** | Yes | Yes | Yes |
+| **ESM-2 Embeddings** *(frozen, Colab-extracted)* | Yes | Yes | Yes |
+
+* **Classifier rationale (native `scikit-learn`):**
+  * `LogisticRegression` (L2 / ElasticNet): safest for high-dimensional embeddings with few samples.
+  * `HistGradientBoostingClassifier`: fast native histogram-based gradient boosting, strong on heterogeneous tabular biological features.
+  * `SVC` (RBF kernel, `probability=True`): maximum-margin non-linear classifier, good middle ground between linear and tree models.
+* **Tuning & reduction:** Fitted strictly inside each fold via `Pipeline` (PCA or L2 regularization for embeddings; L1/ElasticNet for handcrafted features; inner group-aware CV with a small 4–6 config grid per model).
+* **Planned extensions (if time allows, in priority order):**
+  1. Complete $2 \times 3$ grid across 70%, 50%, and 30% thresholds.
+  2. Control baselines (`length-only`, `AAC-only`).
+  3. Feature-group ablation and concatenated features + embeddings.
+  4. Biological sanity check: feature importance and alanine-scanning on reference enzymes (`IsPETase`, `LCC` positive; `CalB` negative).
+  5. Optional zero-shot cross-polymer check on excluded PAZy enzymes (PBAT/PEF vs. PLA/PUR).
+
+---
+
+## 7. Chronological Log of Decisions & Problems Encountered
+
+1. **Focusing on PET Only:** Non-PET plastics in PAZy have too few positives for 5-fold homology splits (PUR: 53, PLA: 45, PBAT: 21). Focused primary modeling on PET (317 positives) and documented single-polymer scope as a limitation.
+2. **Replacing PAZy `0` Labels with UniProt Hard Negatives:** Excluded the 168 unverified non-PET PAZy entries (`reported_on_pet = 0` $\neq$ inactive) and retrieved 317 reviewed `EC 3.1.1.*` esterases from UniProt Swiss-Prot.
+3. **Fixing MMseqs2 on Windows:** `mmseqs.bat` masked errors and `easy-cluster` segfaulted on `result2flat`. Switched to calling `mmseqs.exe` directly via `createdb` $\rightarrow$ `cluster` $\rightarrow$ `createtsv`.
+4. **Frozen ESM-2 vs. Fine-Tuning:** Rejected fine-tuning (15 folds $\times$ inner early stopping too expensive and high overfitting risk on 634 samples). Adopted frozen `esm2_t33_650M_UR50D` feature extraction in Colab + local `scikit-learn` evaluation.
+5. **Dropping Intermediate ESM-2 Layer (`Layer -8`):** `layerneg8.npy` failed `StandardScaler` with `ValueError: Input X contains infinity` due to `float16` overflow. Kept only `Layer -1` (normalized by `LayerNorm`).
+6. **Eliminating Taxonomic/Length Shortcut in Negatives:** Initial `Layer -1` evaluation gave `MCC = 0.9744` at 30% identity, but control baselines exposed a shortcut (`length-only` MCC `0.447`, `AAC-only` MCC `0.885`) caused by eukaryotic esterases. Restricted UniProt negatives to **Bacteria (`taxonomy_id:2`) and Fungi (`taxonomy_id:4751`)** within `200–450` aa and re-clustered. Controls at 30% dropped to `length-only` MCC `0.086–0.140` and `AAC-only` MCC `0.538–0.674`, confirming shortcut removal.
+
+---
+
+## 8. Next Steps
+
+1. Re-extract frozen ESM-2 (`Layer -1`) embeddings in Colab for the updated microbial-negative `curated_pet_clusters.csv`.
+2. Implement Tier 1 biological features in `src/features.py` (with Biology team input).
+3. Run the full $2 \times 3$ evaluation grid in `03_model_evaluation.ipynb` with `StratifiedGroupKFold` inside `Pipeline` objects.
+4. Report **MCC**, **PR-AUC**, and **ROC-AUC** per threshold and the performance drop from 70% $\rightarrow$ 50% $\rightarrow$ 30%.
+5. Add ablations, biological sanity checks, and document limitations.

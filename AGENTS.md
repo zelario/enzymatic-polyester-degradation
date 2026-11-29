@@ -52,6 +52,15 @@ Focus strictly on the foundational stage:
 7. **Code & Documentation Language:**
    - All code, docstrings, comments, console messages, and technical documentation must be strictly written in English.
 
+8. **Notebook Granularity & `src/` Organization:**
+   - Keep all reusable logic in `src/` modules, grouped under `# Used in: notebooks/<notebook_name>.ipynb` section headers in numerical notebook order.
+   - Segment notebooks into focused, step-by-step cells (e.g., one section per model or stage) so intermediate tables and outputs appear immediately rather than bundling long runs into a single cell.
+   - Keep standalone GPU/Colab helper utilities isolated in `notebooks/helpers/` without numbering.
+
+9. **Data Directory Structure & Evaluation Standards:**
+   - Organize datasets by stage under `data/raw/{pazy,uniprot}/` and `data/processed/{baseline,curated,clustering,embeddings}/`.
+   - Evaluate homology-reduced splits using `StratifiedGroupKFold` inside `Pipeline` objects, reporting `accuracy`, `precision`, `recall`, `f1_score`, and `roc_auc`.
+
 ---
 
 ## 4. Local Environment Pattern
