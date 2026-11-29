@@ -73,6 +73,7 @@ def evaluate_baseline_models(
 
 
 # ==============================================================================
+# Used in: notebooks/03_features_models.ipynb
 # Used in: notebooks/04_embeddings_trained_models.ipynb
 # ==============================================================================
 
@@ -88,8 +89,8 @@ def evaluate_homology_models(
     """
     Evaluates classifiers using StratifiedGroupKFold to prevent homology leakage.
     All scaling is fitted strictly inside each training fold via Pipeline.
+    SVM ROC-AUC uses decision scores without an internal calibration split.
     """
-    from sklearn.calibration import CalibratedClassifierCV
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.model_selection import StratifiedGroupKFold
     from sklearn.svm import SVC
@@ -104,15 +105,14 @@ def evaluate_homology_models(
             StandardScaler(),
             LogisticRegression(max_iter=1000, C=1.0, random_state=random_seed),
         ),
-        "Histogram Gradient Boosting": HistGradientBoostingClassifier(
-            max_iter=200, learning_rate=0.05, max_depth=5, random_state=random_seed
+        "Histogram Gradient Boosting": make_pipeline(
+            HistGradientBoostingClassifier(
+                max_iter=200, learning_rate=0.05, max_depth=5, random_state=random_seed
+            )
         ),
         "SVM (RBF)": make_pipeline(
             StandardScaler(),
-            CalibratedClassifierCV(
-                SVC(kernel="rbf", C=1.0, gamma="scale", random_state=random_seed),
-                ensemble=False,
-            ),
+            SVC(kernel="rbf", C=1.0, gamma="scale", random_state=random_seed),
         ),
     }
 

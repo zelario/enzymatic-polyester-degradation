@@ -44,86 +44,6 @@ def plot_dataset_exploration(dataset: pd.DataFrame):
 
 
 # ==============================================================================
-# Used in: notebooks/04_embeddings_trained_models.ipynb
-# ==============================================================================
-
-
-def plot_metric_decay(
-    results_dataframe: pd.DataFrame,
-    metric: str = "f1_score",
-    title: str = "F1-Score Across Homology Splits",
-):
-    """
-    Plots a single large generalization curve for a chosen metric across
-    70% -> 50% -> 30% sequence identity thresholds.
-    """
-    sns.set_theme(style="whitegrid", context="notebook")
-    palette = {
-        "Logistic Regression": "#2b5c8f",
-        "Histogram Gradient Boosting": "#e07a5f",
-        "SVM (RBF)": "#2a9d8f",
-    }
-
-    figure, axis = plt.subplots(figsize=(8, 5))
-    sns.lineplot(
-        data=results_dataframe,
-        x="identity_threshold",
-        y=metric,
-        hue="model",
-        style="model",
-        markers=True,
-        dashes=False,
-        linewidth=2.8,
-        markersize=9,
-        palette=palette,
-        ax=axis,
-    )
-
-    min_val = max(0.0, results_dataframe[metric].min() - 0.04)
-    axis.set_ylim(min_val, 1.02)
-    axis.set_title(title, fontweight="bold", pad=12)
-    axis.set_xlabel("MMseqs2 Sequence Identity Threshold")
-    axis.set_ylabel("Mean 5-Fold Score")
-    axis.legend(title="Model", frameon=True, loc="lower left")
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_strict_threshold_heatmap(
-    results_dataframe: pd.DataFrame,
-    threshold: str = "30%",
-):
-    """
-    Plots a standalone heatmap of all 5 metrics at a given identity threshold.
-    """
-    sns.set_theme(style="white", context="notebook")
-    subset = (
-        results_dataframe[results_dataframe["identity_threshold"] == threshold]
-        .set_index("model")[["accuracy", "precision", "recall", "f1_score", "roc_auc"]]
-    )
-    subset.columns = ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC"]
-
-    figure, axis = plt.subplots(figsize=(8, 4.2))
-    sns.heatmap(
-        subset,
-        annot=True,
-        fmt=".3f",
-        cmap="YlGnBu",
-        vmin=0.75,
-        vmax=1.0,
-        linewidths=0.8,
-        cbar_kws={"label": "Score"},
-        ax=axis,
-    )
-    axis.set_title(f"{threshold} Identity (Strictest Split)", fontweight="bold", pad=12)
-    axis.set_xlabel("Metric")
-    axis.set_ylabel("")
-    axis.tick_params(axis="y", rotation=0)
-    plt.tight_layout()
-    plt.show()
-
-
-# ==============================================================================
 # Used in: notebooks/01_data_curation.ipynb
 # ==============================================================================
 
@@ -163,86 +83,6 @@ def plot_curated_dataset_balance(curated_dataset: pd.DataFrame):
 
 
 # ==============================================================================
-# Used in: notebooks/04_embeddings_trained_models.ipynb
-# ==============================================================================
-
-
-def plot_metric_decay(
-    results_dataframe: pd.DataFrame,
-    metric: str = "f1_score",
-    title: str = "F1-Score Across Homology Splits",
-):
-    """
-    Plots a single large generalization curve for a chosen metric across
-    70% -> 50% -> 30% sequence identity thresholds.
-    """
-    sns.set_theme(style="whitegrid", context="notebook")
-    palette = {
-        "Logistic Regression": "#2b5c8f",
-        "Histogram Gradient Boosting": "#e07a5f",
-        "SVM (RBF)": "#2a9d8f",
-    }
-
-    figure, axis = plt.subplots(figsize=(8, 5))
-    sns.lineplot(
-        data=results_dataframe,
-        x="identity_threshold",
-        y=metric,
-        hue="model",
-        style="model",
-        markers=True,
-        dashes=False,
-        linewidth=2.8,
-        markersize=9,
-        palette=palette,
-        ax=axis,
-    )
-
-    min_val = max(0.0, results_dataframe[metric].min() - 0.04)
-    axis.set_ylim(min_val, 1.02)
-    axis.set_title(title, fontweight="bold", pad=12)
-    axis.set_xlabel("MMseqs2 Sequence Identity Threshold")
-    axis.set_ylabel("Mean 5-Fold Score")
-    axis.legend(title="Model", frameon=True, loc="lower left")
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_strict_threshold_heatmap(
-    results_dataframe: pd.DataFrame,
-    threshold: str = "30%",
-):
-    """
-    Plots a standalone heatmap of all 5 metrics at a given identity threshold.
-    """
-    sns.set_theme(style="white", context="notebook")
-    subset = (
-        results_dataframe[results_dataframe["identity_threshold"] == threshold]
-        .set_index("model")[["accuracy", "precision", "recall", "f1_score", "roc_auc"]]
-    )
-    subset.columns = ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC"]
-
-    figure, axis = plt.subplots(figsize=(8, 4.2))
-    sns.heatmap(
-        subset,
-        annot=True,
-        fmt=".3f",
-        cmap="YlGnBu",
-        vmin=0.75,
-        vmax=1.0,
-        linewidths=0.8,
-        cbar_kws={"label": "Score"},
-        ax=axis,
-    )
-    axis.set_title(f"{threshold} Identity (Strictest Split)", fontweight="bold", pad=12)
-    axis.set_xlabel("Metric")
-    axis.set_ylabel("")
-    axis.tick_params(axis="y", rotation=0)
-    plt.tight_layout()
-    plt.show()
-
-
-# ==============================================================================
 # Used in: notebooks/02_homology_clustering.ipynb
 # ==============================================================================
 
@@ -274,6 +114,7 @@ def plot_cluster_size_distributions(
 
 
 # ==============================================================================
+# Used in: notebooks/03_features_models.ipynb
 # Used in: notebooks/04_embeddings_trained_models.ipynb
 # ==============================================================================
 
@@ -294,7 +135,7 @@ def plot_metric_decay(
         "SVM (RBF)": "#2a9d8f",
     }
 
-    figure, axis = plt.subplots(figsize=(8, 5))
+    figure, axis = plt.subplots(figsize=(10, 6))
     sns.lineplot(
         data=results_dataframe,
         x="identity_threshold",
@@ -333,13 +174,13 @@ def plot_strict_threshold_heatmap(
     )
     subset.columns = ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC"]
 
-    figure, axis = plt.subplots(figsize=(8, 4.2))
+    figure, axis = plt.subplots(figsize=(10, 5))
     sns.heatmap(
         subset,
         annot=True,
         fmt=".3f",
         cmap="YlGnBu",
-        vmin=0.75,
+        vmin=0.0,
         vmax=1.0,
         linewidths=0.8,
         cbar_kws={"label": "Score"},
