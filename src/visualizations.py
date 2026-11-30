@@ -113,6 +113,59 @@ def plot_cluster_size_distributions(
     plt.show()
 
 
+def plot_top_clusters_composition(
+    dataset: pd.DataFrame,
+    identity_thresholds: list[float] | None = None,
+    top_n: int = 12,
+):
+    """
+    Plots stacked bar charts of the largest clusters (PET positives vs negatives)
+    across sequence identity thresholds.
+    """
+    if identity_thresholds is None:
+        identity_thresholds = [0.70, 0.50, 0.30]
+
+    figure, axes = plt.subplots(
+        1,
+        len(identity_thresholds),
+        figsize=(5.5 * len(identity_thresholds), 4.5),
+        sharey=True,
+    )
+    if len(identity_thresholds) == 1:
+        axes = [axes]
+
+    for axis, threshold in zip(axes, identity_thresholds):
+        identity_percent = int(threshold * 100)
+        cluster_column = f"cluster_id_{identity_percent}"
+        counts = (
+            dataset.groupby([cluster_column, "pet_degradation_label"])
+            .size()
+            .unstack(fill_value=0)
+            .reindex(columns=[1, 0], fill_value=0)
+        )
+        counts["total"] = counts[1] + counts[0]
+        top_clusters = counts.sort_values("total", ascending=False).head(top_n)
+
+        positions = range(len(top_clusters))
+        axis.bar(positions, top_clusters[1], label="PET Positive", color="#2a9d8f")
+        axis.bar(
+            positions,
+            top_clusters[0],
+            bottom=top_clusters[1],
+            label="Negative Control",
+            color="#e07a5f",
+        )
+        axis.set_title(f"Top {top_n} Clusters ({identity_percent}% Identity)", fontweight="bold")
+        axis.set_xlabel("Cluster Rank")
+        axis.set_xticks(list(positions))
+        axis.set_xticklabels([str(i + 1) for i in positions])
+
+    axes[0].set_ylabel("Number of Sequences")
+    axes[-1].legend(loc="upper right")
+    plt.tight_layout()
+    plt.show()
+
+
 # ==============================================================================
 # Used in: notebooks/03_features_models.ipynb
 # Used in: notebooks/04_embeddings_trained_models.ipynb
