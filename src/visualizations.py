@@ -4,46 +4,6 @@ import seaborn as sns
 
 
 # ==============================================================================
-# Used in: notebooks/00_scope_exploration.ipynb
-# ==============================================================================
-
-
-def plot_dataset_exploration(dataset: pd.DataFrame):
-    """
-    Plots the distribution of enzyme sequence lengths and the distribution
-    of reported substrate degradation targets (PET, PUR, PLA).
-    """
-    figure, axes = plt.subplots(1, 2, figsize=(14, 5))
-
-    # Plot 1: Sequence length distribution
-    sns.histplot(dataset["sequence_length"], bins=30, kde=True, ax=axes[0], color="#2b5c8f")
-    axes[0].set_title("Distribution of Enzyme Sequence Lengths", fontweight="bold")
-    axes[0].set_xlabel("Sequence Length (Amino Acids)")
-    axes[0].set_ylabel("Enzyme Count")
-
-    # Plot 2: Substrate degradation activity counts
-    activity_counts = pd.Series(
-        {
-            "PET reported": dataset["reported_on_pet"].sum(),
-            "PUR reported": dataset["reported_on_pur"].sum(),
-            "PLA reported": dataset["reported_on_pla"].sum(),
-            "None of these reported": (
-                dataset[["reported_on_pet", "reported_on_pur", "reported_on_pla"]]
-                .eq(0).all(axis=1).sum()
-            ),
-        }
-    )
-
-    activity_counts.plot(kind="bar", ax=axes[1], color=["#e26d5c", "#38b000", "#ffb703", "#8d99ae"])
-    axes[1].set_title("Reported Substrates (Counts Can Overlap)", fontweight="bold")
-    axes[1].set_ylabel("Enzyme Count")
-    axes[1].tick_params(axis="x", rotation=15)
-
-    plt.tight_layout()
-    plt.show()
-
-
-# ==============================================================================
 # Used in: notebooks/01_data_curation.ipynb
 # ==============================================================================
 
@@ -116,7 +76,7 @@ def plot_cluster_size_distributions(
 def plot_top_clusters_composition(
     dataset: pd.DataFrame,
     identity_thresholds: list[float] | None = None,
-    top_n: int = 12,
+    top_n: int = 10,
 ):
     """
     Plots stacked bar charts of the largest clusters (PET positives vs negatives)
@@ -162,6 +122,73 @@ def plot_top_clusters_composition(
 
     axes[0].set_ylabel("Number of Sequences")
     axes[-1].legend(loc="upper right")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_clusters_2d(
+    dataset: pd.DataFrame,
+    cluster_column: str = "cluster_id_30",
+    top_n_clusters: int = 5,
+    random_seed: int = 42,
+):
+    """
+    Projects enzyme sequences into 2D using t-SNE on normalized 3-mer frequencies,
+    coloring the largest MMseqs2 clusters and distinguishing PET positives vs. negatives.
+    """
+    from collections import Counter
+    from sklearn.feature_extraction import DictVectorizer
+    from sklearn.manifold import TSNE
+    from sklearn.preprocessing import normalize
+
+    kmer_profiles = [
+        Counter(seq[i : i + 3] for i in range(max(len(seq) - 2, 0)))
+        for seq in dataset["sequence"]
+    ]
+    kmer_matrix = normalize(
+        DictVectorizer(sparse=True).fit_transform(kmer_profiles), norm="l2"
+    ).toarray()
+    coords = TSNE(
+        n_components=2, perplexity=30, random_state=random_seed, init="pca"
+    ).fit_transform(kmer_matrix)
+
+    top_ids = dataset[cluster_column].value_counts().head(top_n_clusters).index.tolist()
+    cluster_labels = [
+        f"Cluster {cid}" if cid in top_ids else "Other / Small"
+        for cid in dataset[cluster_column]
+    ]
+    class_labels = dataset["pet_degradation_label"].map(
+        {1: "PET Positive", 0: "Negative Control"}
+    )
+
+    plot_df = pd.DataFrame(
+        {
+            "t-SNE 1": coords[:, 0],
+            "t-SNE 2": coords[:, 1],
+            "Cluster": cluster_labels,
+            "Class": class_labels,
+        }
+    )
+
+    sns.set_theme(style="whitegrid", context="notebook")
+    figure, axis = plt.subplots(figsize=(9, 6))
+    sns.scatterplot(
+        data=plot_df,
+        x="t-SNE 1",
+        y="t-SNE 2",
+        hue="Cluster",
+        style="Class",
+        markers={"PET Positive": "o", "Negative Control": "X"},
+        s=65,
+        alpha=0.85,
+        ax=axis,
+    )
+    axis.set_title(
+        f"2D Sequence Space (t-SNE) Colored by Top {top_n_clusters} Clusters ({cluster_column})",
+        fontweight="bold",
+        pad=12,
+    )
+    axis.legend(bbox_to_anchor=(1.02, 1), loc="upper left", frameon=True)
     plt.tight_layout()
     plt.show()
 

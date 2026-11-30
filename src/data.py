@@ -17,7 +17,7 @@ UNIPROT_API_URL = "https://rest.uniprot.org/uniprotkb/search"
 
 
 # ==============================================================================
-# Used in: notebooks/00_scope_exploration.ipynb
+# Used in: notebooks/01_data_curation.ipynb
 # ==============================================================================
 
 
@@ -168,8 +168,8 @@ def extract_pazy_pet_positives(pazy_dataset: pd.DataFrame) -> pd.DataFrame:
 
 def fetch_uniprot_negative_hydrolases(
     max_records: int = 500,
-    min_length: int = 200,
-    max_length: int = 450,
+    min_length: int = 176,
+    max_length: int = 770,
     cache_path: str | Path = RAW_UNIPROT_NEGATIVES_PATH,
 ) -> pd.DataFrame:
     """
@@ -180,24 +180,27 @@ def fetch_uniprot_negative_hydrolases(
     cache_file = Path(cache_path)
     if not cache_file.exists():
         cache_file.parent.mkdir(parents=True, exist_ok=True)
-        query_string = (
-            f"(ec:3.1.1.*) AND (reviewed:true) "
-            f"AND (taxonomy_id:2 OR taxonomy_id:4751) "
-            f"AND (length:[{min_length} TO {max_length}])"
-        )
-        encoded_query = urllib.parse.quote(query_string)
-        request_url = (
-            f"{UNIPROT_API_URL}?query={encoded_query}"
-            f"&format=tsv&fields=accession,protein_name,organism_name,length,sequence"
-            f"&size={max_records}"
-        )
-        request = urllib.request.Request(
-            request_url,
-            headers={"User-Agent": "Mozilla/5.0"},
-        )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            tsv_text = response.read().decode("utf-8")
-        cache_file.write_text(tsv_text, encoding="utf-8")
+        query_strings = [
+            f"(ec:3.1.1.*) AND (reviewed:true) AND (taxonomy_id:2 OR taxonomy_id:4751) AND (length:[{min_length} TO {max_length}])",
+            "(ec:3.1.1.*) AND (reviewed:true) AND (taxonomy_id:2 OR taxonomy_id:4751) AND (length:[200 TO 450])",
+        ]
+        frames = []
+        for query_string in query_strings:
+            encoded_query = urllib.parse.quote(query_string)
+            request_url = (
+                f"{UNIPROT_API_URL}?query={encoded_query}"
+                f"&format=tsv&fields=accession,protein_name,organism_name,length,sequence"
+                f"&size={max_records}"
+            )
+            request = urllib.request.Request(
+                request_url,
+                headers={"User-Agent": "Mozilla/5.0"},
+            )
+            with urllib.request.urlopen(request, timeout=30) as response:
+                tsv_text = response.read().decode("utf-8")
+            frames.append(pd.read_csv(io.StringIO(tsv_text), sep="\t"))
+        combined = pd.concat(frames, ignore_index=True).drop_duplicates(subset=["Entry"])
+        combined.to_csv(cache_file, sep="\t", index=False)
 
     raw_uniprot = pd.read_csv(cache_file, sep="\t")
     raw_uniprot = raw_uniprot.dropna(subset=["Sequence"]).copy()
@@ -220,36 +223,89 @@ def fetch_uniprot_negative_hydrolases(
     return negative_controls.reset_index(drop=True)
 
 
+def harmonize_sequences_and_lengths(
+    dataset: pd.DataFrame,
+    min_length: int | None = None,
+    max_length: int | None = None,
+    strip_initial_methionine: bool = True,
+) -> pd.DataFrame:
+    """
+    Standardizes sequences across database sources by optionally stripping the
+    initial methionine (M) to remove PAZy/UniProt N-terminal processing bias,
+    and optionally filtering sequences to [min_length, max_length].
+    """
+    harmonized = dataset.copy()
+    if strip_initial_methionine:
+        harmonized["sequence"] = harmonized["sequence"].apply(
+            lambda seq: seq[1:] if str(seq).startswith("M") else str(seq)
+        )
+    harmonized["sequence_length"] = harmonized["sequence"].str.len()
+    if min_length is not None:
+        harmonized = harmonized[harmonized["sequence_length"] >= min_length]
+    if max_length is not None:
+        harmonized = harmonized[harmonized["sequence_length"] <= max_length]
+    return harmonized.reset_index(drop=True)
+
+
 def build_curated_pet_dataset(
     pazy_dataset: pd.DataFrame,
     negative_controls: pd.DataFrame,
-    max_negatives: int | None = None,
+    min_length: int | None = None,
+    max_length: int | None = None,
+    strip_initial_methionine: bool = True,
+    balance_classes: bool = True,
     random_seed: int = 42,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Combines verified PAZy PET positives with UniProt Swiss-Prot negative controls.
-    Removes any negative candidate whose sequence or UniProt accession appears in PAZy,
-    filters out non-canonical amino acid sequences, and deduplicates exact sequences.
+    Harmonizes initial methionine and sequence length across both sources, removes
+    any negative candidate overlapping with PAZy, filters non-canonical amino acids,
+    and deduplicates exact sequences.
     """
     canonical_amino_acids = set("ACDEFGHIKLMNPQRSTVWY")
 
     positives = extract_pazy_pet_positives(pazy_dataset)
+    positives = harmonize_sequences_and_lengths(
+        positives,
+        min_length=min_length,
+        max_length=max_length,
+        strip_initial_methionine=strip_initial_methionine,
+    ).drop_duplicates(subset=["sequence"])
 
     pazy_sequences = set(pazy_dataset["sequence"].astype(str))
+    pazy_harmonized_sequences = set(positives["sequence"].astype(str))
     pazy_accessions = set(
         pazy_dataset["uniprot_accession"].dropna().astype(str).str.strip()
     )
 
-    clean_negatives = negative_controls[
-        (~negative_controls["sequence"].isin(pazy_sequences))
-        & (~negative_controls["uniprot_accession"].isin(pazy_accessions))
-        & (negative_controls["sequence"].apply(lambda seq: not (set(seq) - canonical_amino_acids)))
+    clean_negatives = harmonize_sequences_and_lengths(
+        negative_controls,
+        min_length=min_length,
+        max_length=max_length,
+        strip_initial_methionine=strip_initial_methionine,
+    )
+    clean_negatives = clean_negatives[
+        (~clean_negatives["sequence"].isin(pazy_sequences))
+        & (~clean_negatives["sequence"].isin(pazy_harmonized_sequences))
+        & (~clean_negatives["uniprot_accession"].isin(pazy_accessions))
+        & (clean_negatives["sequence"].apply(lambda seq: not (set(seq) - canonical_amino_acids)))
     ].drop_duplicates(subset=["sequence"]).copy()
 
-    if max_negatives is not None and len(clean_negatives) > max_negatives:
-        clean_negatives = clean_negatives.sample(
-            n=max_negatives, random_state=random_seed
-        )
+    if balance_classes:
+        length_bins = [
+            ("short", lambda lengths: lengths < 200),
+            ("core", lambda lengths: (lengths >= 200) & (lengths <= 450)),
+            ("long", lambda lengths: lengths > 450),
+        ]
+        matched_parts = []
+        for _, mask_fn in length_bins:
+            pos_count = int(mask_fn(positives["sequence_length"]).sum())
+            neg_pool = clean_negatives[mask_fn(clean_negatives["sequence_length"])]
+            if pos_count > 0 and len(neg_pool) >= pos_count:
+                matched_parts.append(neg_pool.sample(n=pos_count, random_state=random_seed))
+            elif pos_count > 0:
+                matched_parts.append(neg_pool)
+        clean_negatives = pd.concat(matched_parts, ignore_index=True)
 
     curated_dataset = (
         pd.concat([positives, clean_negatives], ignore_index=True)
@@ -260,8 +316,7 @@ def build_curated_pet_dataset(
     summary_table = pd.DataFrame(
         [
             {"metric": "Total PAZy records loaded", "count": len(pazy_dataset)},
-            {"metric": "PAZy non-PET records excluded (unverified)", "count": len(pazy_dataset) - len(positives)},
-            {"metric": "Verified PET positives (PAZy)", "count": int((curated_dataset["pet_degradation_label"] == 1).sum())},
+            {"metric": "Verified PET positives (harmonized 200-450 aa)", "count": int((curated_dataset["pet_degradation_label"] == 1).sum())},
             {"metric": "Curated negative controls (UniProt EC 3.1.1.*)", "count": int((curated_dataset["pet_degradation_label"] == 0).sum())},
             {"metric": "Final curated dataset size", "count": len(curated_dataset)},
         ]
