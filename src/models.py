@@ -17,12 +17,14 @@ def evaluate_homology_models(
     cross_validation_folds: int = 5,
     random_seed: int = 42,
     model_names: list[str] | None = None,
+    pca_components: int | float | None = None,
 ) -> pd.DataFrame:
     """
     Evaluates classifiers using StratifiedGroupKFold to prevent homology leakage.
-    All scaling is fitted strictly inside each training fold via Pipeline.
+    All scaling and optional PCA are fitted strictly inside each training fold via Pipeline.
     SVM ROC-AUC uses decision scores without an internal calibration split.
     """
+    from sklearn.decomposition import PCA
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.model_selection import StratifiedGroupKFold
     from sklearn.svm import SVC
@@ -32,19 +34,29 @@ def evaluate_homology_models(
     )
     metric_names = ["accuracy", "precision", "recall", "f1", "roc_auc"]
 
+    def _build_pipeline(estimator, scale_always: bool = True):
+        steps = []
+        if scale_always or pca_components is not None:
+            steps.append(StandardScaler())
+        if pca_components is not None:
+            steps.append(PCA(n_components=pca_components, random_state=random_seed))
+        steps.append(estimator)
+        return make_pipeline(*steps)
+
     candidate_models = {
-        "Logistic Regression": make_pipeline(
-            StandardScaler(),
+        "Logistic Regression": _build_pipeline(
             LogisticRegression(max_iter=1000, C=1.0, random_state=random_seed),
+            scale_always=True,
         ),
-        "Histogram Gradient Boosting": make_pipeline(
+        "Histogram Gradient Boosting": _build_pipeline(
             HistGradientBoostingClassifier(
                 max_iter=200, learning_rate=0.05, max_depth=5, random_state=random_seed
-            )
+            ),
+            scale_always=False,
         ),
-        "SVM (RBF)": make_pipeline(
-            StandardScaler(),
+        "SVM (RBF)": _build_pipeline(
             SVC(kernel="rbf", C=1.0, gamma="scale", random_state=random_seed),
+            scale_always=True,
         ),
     }
 
@@ -85,6 +97,7 @@ def evaluate_across_identity_thresholds(
     cross_validation_folds: int = 5,
     random_seed: int = 42,
     model_names: list[str] | None = None,
+    pca_components: int | float | None = None,
 ) -> pd.DataFrame:
     """
     Runs StratifiedGroupKFold evaluation across multiple MMseqs2 identity thresholds.
@@ -99,6 +112,7 @@ def evaluate_across_identity_thresholds(
             cross_validation_folds=cross_validation_folds,
             random_seed=random_seed,
             model_names=model_names,
+            pca_components=pca_components,
         )
         threshold_results.insert(0, "identity_threshold", f"{threshold}%")
         all_results.append(threshold_results)
