@@ -195,7 +195,38 @@ def plot_clusters_2d(
 
 # ==============================================================================
 # Used in: notebooks/03_features_models.ipynb
-# Used in: notebooks/04_embeddings_trained_models.ipynb
+# ==============================================================================
+def plot_top_feature_importances(
+    importance_dataframe: pd.DataFrame,
+    top_n: int = 15,
+):
+    """
+    Plots the top N original biological features ranked by absolute projected
+    Logistic Regression weight, colored by direction (PET-positive vs. negative).
+    """
+    sns.set_theme(style="whitegrid", context="notebook")
+    top_features = importance_dataframe.head(top_n).iloc[::-1].copy()
+    colors = [
+        "#2a9d8f" if weight > 0 else "#e07a5f"
+        for weight in top_features["mean_weight"]
+    ]
+
+    figure, axis = plt.subplots(figsize=(9, 6))
+    axis.barh(top_features["feature"], top_features["mean_weight"], color=colors)
+    axis.axvline(0, color="black", linewidth=0.9, linestyle="--")
+    axis.set_title(
+        f"Top {top_n} Biological Features (Projected Logistic Regression Weights, 30% CV)",
+        fontweight="bold",
+        pad=12,
+    )
+    axis.set_xlabel("Mean Projected Weight (+ favors PET Positive, - favors Negative Control)")
+    axis.set_ylabel("Feature")
+    plt.tight_layout()
+    plt.show()
+
+
+# ==============================================================================
+# Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
 # ==============================================================================
 
 
@@ -270,5 +301,44 @@ def plot_strict_threshold_heatmap(
     axis.set_xlabel("Metric")
     axis.set_ylabel("")
     axis.tick_params(axis="y", rotation=0)
+    plt.tight_layout()
+    plt.show()
+
+
+# ==============================================================================
+# Used in: notebooks/05_model_comparison.ipynb
+# ==============================================================================
+
+
+def plot_representation_comparison(
+    comparison_dataframe: pd.DataFrame,
+    metric: str = "f1_score",
+    threshold: str = "30%",
+    title: str = "Features vs. Embeddings (30% Identity)",
+):
+    """
+    Plots a standalone grouped bar chart comparing representations across models
+    at a given homology identity threshold.
+    """
+    sns.set_theme(style="whitegrid", context="notebook")
+    subset = comparison_dataframe[comparison_dataframe["identity_threshold"] == threshold]
+
+    figure, axis = plt.subplots(figsize=(9, 5))
+    bar_plot = sns.barplot(
+        data=subset,
+        x="model",
+        y=metric,
+        hue="representation",
+        palette=["#2b5c8f", "#2a9d8f"],
+        ax=axis,
+    )
+    for container in bar_plot.containers:
+        axis.bar_label(container, fmt="%.3f", padding=4, fontsize=9, fontweight="bold")
+
+    axis.set_ylim(0.0, 1.08)
+    axis.set_title(title, fontweight="bold", pad=12)
+    axis.set_xlabel("Classifier")
+    axis.set_ylabel(metric.replace("_", " ").title())
+    axis.legend(title="Representation", frameon=True, loc="lower right")
     plt.tight_layout()
     plt.show()

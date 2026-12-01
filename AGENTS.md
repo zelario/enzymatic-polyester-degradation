@@ -15,13 +15,11 @@ This document serves as the operational guide for AI assistants and team members
 
 ## 2. Current Development Scope
 
-Focus strictly on the foundational stage:
-1. **Data Ingestion & Quality Control:** Loading verified degraders (PAZy) and negative controls (PlasticDB), checking sequence validity, lengths, and substrate annotations.
-2. **Feature Extraction:** Standard, interpretable sequence representations (e.g., Amino Acid Composition).
-3. **Exploratory Analysis & Baselines:** Data distributions and simple baseline predictors evaluated via cross-validation.
-
-> [!NOTE]
-> Do not introduce downstream tools, complex language models, or advanced split workflows (e.g., MMseqs2, ESM-2, polyBERT) until the user explicitly directs to start those phases.
+The pipeline covers end-to-end remote-homology PETase prediction and biological interpretation:
+1. **Data Curation & Harmonization:** Verified PET positives (PAZy) + harmonized UniProt Swiss-Prot `EC 3.1.1.*` negative controls (176–770 aa, initial `M` stripped, `>= 70%` PAZy homolog exclusion, stratified by taxonomic domain, 50-aa length bin, and secretion).
+2. **Homology-Aware Splitting:** MMseqs2 clustering at 70%, 50%, and 30% sequence identity (`StratifiedGroupKFold`).
+3. **Representations & Modeling:** 142 interpretable biological features vs. frozen ESM-2 (650M) embeddings, evaluated across homology splits and compared at 30% identity.
+4. **Biological Interpretation & External Generalization:** Error concordance, 30% mega-cluster analysis, false negative / false positive inspection, and external specificity / cross-polymer zero-shot stress tests.
 
 ---
 
@@ -58,7 +56,7 @@ Focus strictly on the foundational stage:
    - Keep standalone GPU/Colab helper utilities isolated in `notebooks/helpers/` without numbering.
 
 9. **Data Directory Structure & Evaluation Standards:**
-   - Organize datasets by stage under `data/raw/{pazy,uniprot}/` and `data/processed/{baseline,curated,clustering,embeddings}/`.
+   - Organize datasets by stage under `data/raw/{pazy,uniprot}/` and `data/processed/{baseline,curated,clustering,embeddings,external}/`.
    - Evaluate homology-reduced splits using `StratifiedGroupKFold` inside `Pipeline` objects, reporting `accuracy`, `precision`, `recall`, `f1_score`, and `roc_auc`.
 
 ---

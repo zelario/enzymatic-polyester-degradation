@@ -9,9 +9,9 @@
 ## 1. Dataset & Homology-Reduced Setup
 
 - **Input:** `data/processed/clustering/curated_pet_clusters.csv` (**634 unique sequences**).
-  - **Positives (317):** Verified PET-degrading enzymes from PAZy (`reported_on_pet == 1`). The 168 PAZy enzymes annotated only on other plastics are excluded rather than falsely labeled `0`.
-  - **Negative Controls (317):** Reviewed microbial carboxylic ester hydrolases (`EC 3.1.1.*`, `200–450 aa`, median `297 aa`) from UniProt Swiss-Prot, excluding PAZy overlaps.
-- **Clustering (MMseqs2):** Sequences clustered at **70%** (370 groups), **50%** (240 groups), and **30%** (153 groups) sequence identity (`--cov-mode 0`, coverage `0.8`).
+  - **Positives (317):** Verified PET-degrading enzymes from PAZy (`reported_on_pet == 1`), harmonized (`176–770 aa`, initial `M` stripped). The 168 PAZy enzymes annotated only on other plastics are excluded rather than falsely labeled `0`.
+  - **Negative Controls (317):** Reviewed microbial carboxylic ester hydrolases (`EC 3.1.1.*`, `NOT ec:3.1.1.101`, `176–770 aa`) from UniProt Swiss-Prot, excluding PAZy overlaps and `>= 70%` identity PAZy homologs, and stratified jointly by taxonomic domain (`Bacteria`/`Fungi`), 50-aa length bin, and secretion (`is_secreted`).
+- **Clustering (MMseqs2):** Sequences clustered at **70%** (373 groups), **50%** (253 groups), and **30%** (152 groups) sequence identity (`--cov-mode 0`, coverage `0.8`).
 - **Evaluation:** 5-fold `StratifiedGroupKFold` grouped by `cluster_id_*` (Train + Test only, fixed hyperparameters, scaling fitted inside each training fold).
 
 ---
@@ -34,27 +34,32 @@ A **634 × 142** sequence-only feature matrix (no missing or nonfinite values):
 
 ## 3. Evaluation Results (30% Identity, Seed 42)
 
-Unweighted means across 5 `StratifiedGroupKFold` test folds (`notebooks/03_features_models.ipynb`):
+Unweighted means across 5 `StratifiedGroupKFold` test folds:
+
+**Manual Biological Features (`PCA=30`, `notebooks/03_features_models.ipynb`):**
 
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **Logistic Regression** | 0.8142 | 0.7513 | 0.7884 | 0.7628 | 0.8508 |
-| **Histogram Gradient Boosting** | 0.8389 | 0.7994 | 0.7306 | 0.7533 | 0.8767 |
-| **SVM (RBF)** | 0.8836 | 0.9828 | 0.6775 | 0.7679 | 0.9172 |
+| **Logistic Regression** *(selected)* | 0.8389 | 0.7424 | 0.7304 | 0.7256 | 0.8394 |
+| **Histogram Gradient Boosting** | 0.8238 | 0.8528 | 0.5789 | 0.6769 | 0.8432 |
+| **SVM (RBF)** | 0.8712 | 0.8917 | 0.6165 | 0.6858 | 0.8694 |
 
-All three models outperformed the AAC-only and length-only baselines.
+**Frozen ESM-2 Embeddings (`PCA=50`, `notebooks/04_embeddings_trained_models.ipynb`):**
+
+| Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **Logistic Regression** | 0.8652 | 0.8614 | 0.7296 | 0.7855 | 0.9203 |
+| **Histogram Gradient Boosting** | 0.8821 | 0.9003 | 0.6776 | 0.7495 | 0.9154 |
+| **SVM (RBF)** *(selected)* | 0.9049 | 0.9504 | 0.7124 | 0.7850 | 0.9453 |
 
 ---
 
 ## 4. Key Limitations & Diagnostic Findings (Defense Reference)
 
 1. **30% Mega-Cluster Fold Imbalance:**
-   - The largest 30% cluster contains **159 sequences (157 positives = 49.53% of all positives)**.
-   - Keeping clusters intact under `StratifiedGroupKFold` forces validation folds to range from **31.52% to 71.69% positives**, causing high fold-to-fold variance (e.g., SVM F1 ranges from **0.5238 to 0.9782** across folds).
-2. **Database Source & Processing Confounding:**
-   - All positives come from PAZy and all negatives from UniProt (`EC 3.1.1.*`).
-   - Direct inspection of `curated_pet_dataset.csv` shows **95 / 317** PAZy positives (~30%) do not start with `M` (mature/truncated sequences) vs. **3 / 317** UniProt negatives, and **30 / 317** positives fall outside `200–450 aa` vs. **0 / 317** negatives (`HHHHHH` tags: `0` in both). Models can exploit missing initial `M` or length extremes as database-origin shortcuts.
-   - *Note on N-terminal shortcut:* Trimming the first 30 residues preserved LR/SVM performance (SVM F1 `0.7676` $\rightarrow$ `0.7694`), ruling out a dominant signal-peptide-only shortcut.
+   - The largest 30% cluster (`cluster_id_30 == 65`) contains **158 sequences (157 positives)** and is assigned to **Fold 1**, causing high fold-to-fold variance when held out.
+2. **Database Source & Processing Confounding (Resolved):**
+   - Initial `M` stripping, `176–770 aa` harmonization, `>= 70%` PAZy homolog exclusion, and `(taxonomic_domain, 50-aa length_bin, is_secreted)` stratification in `01_data_curation.ipynb` removed the `M`-start and length-range shortcuts (`sequence_length` ranks **31/142** in projected feature importance).
 3. **Putative Negative Controls:**
    - UniProt `EC 3.1.1.*` controls are *putative biological negative controls* (absent from PAZy), not experimentally disproved in wet-lab PET assays.
 
@@ -78,6 +83,8 @@ All three models outperformed the AAC-only and length-only baselines.
 
 ## 6. Next Steps
 
-- [ ] Decide on Option A vs. Option B for the PAZy/UniProt `M`-start discrepancy.
-- [ ] Run and verify `notebooks/04_embeddings_trained_models.ipynb` (ESM-2 embeddings) with sequence-order alignment checks.
-- [ ] Populate final comparison tables (manual features vs. ESM-2 across 70%, 50%, 30% identity) and per-fold variance for the final report.
+- [x] Resolved PAZy/UniProt `M`-start discrepancy and length-range confounding via harmonization and stratified sampling in `01_data_curation.ipynb`.
+- [x] Run `03_features_models.ipynb`, `04_embeddings_trained_models.ipynb`, `05_model_comparison.ipynb`, and `06_biological_interpretation.ipynb` on the harmonized dataset.
+- [x] Generate external screening (`uniprot_external_screening.csv`) and PAZy non-PET zero-shot (`pazy_non_pet_zeroshot.csv`) datasets in `data/processed/external/`.
+- [ ] Extract ESM-2 embeddings for both external CSVs in Colab (`notebooks/helpers/esm2_embeddings.ipynb`).
+- [ ] Build and run `notebooks/07_external_generalization.ipynb` (external specificity screening + cross-polymer zero-shot).

@@ -5,8 +5,13 @@
 ## Notebooks
 
 1. `notebooks/00_scope_exploration.ipynb` — Exploratory analysis of the PAZy snapshot and baseline scope.
-2. `notebooks/01_data_curation.ipynb` — Verified PET positives (PAZy) + UniProt Swiss-Prot `EC 3.1.1.*` negative controls.
+2. `notebooks/01_data_curation.ipynb` — Verified PET positives (PAZy) + harmonized UniProt Swiss-Prot `EC 3.1.1.*` negative controls.
 3. `notebooks/02_homology_clustering.ipynb` — MMseqs2 sequence clustering at 70%, 50%, and 30% identity.
+4. `notebooks/03_features_models.ipynb` — 142-feature biological representation, homology-split evaluation, and projected feature importance audit.
+5. `notebooks/04_embeddings_trained_models.ipynb` — Frozen ESM-2 (650M) embedding evaluation across 70% → 50% → 30% homology splits.
+6. `notebooks/05_model_comparison.ipynb` — Side-by-side comparison of manual features vs. ESM-2 embeddings and final model selection at 30% identity.
+7. `notebooks/06_biological_interpretation.ipynb` — Error concordance, 30% mega-cluster fold shift, and false negative / false positive deep dive.
+8. `notebooks/helpers/esm2_embeddings.ipynb` — Standalone Colab/GPU helper for extracting frozen ESM-2 embeddings.
 
 ## Running
 
@@ -19,7 +24,6 @@
 
 ## Docs
 
-- [Checkpoint 1](docs/CHECKPOINT_1.md)
-- [Checkpoint 2](docs/CHECKPOINT_2.md)
-- [Data Sources](docs/DATA_SOURCES.md)
+- [Notebook & Experiment Log](docs/NOTEBOOK.md)
+- [Biological Questions](docs/BIO_QUESTIONS.md)
 - [Agents & Architecture Guide](AGENTS.md)

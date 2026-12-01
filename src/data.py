@@ -1,14 +1,20 @@
+from collections import Counter
 import io
 import json
 import os
+import subprocess
+import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
 import pandas as pd
+from sklearn.feature_extraction import DictVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.preprocessing import normalize
+from src.clustering import _find_mmseqs_executable
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_PAZY_PATH = str(PROJECT_ROOT / "data" / "raw" / "pazy" / "pazy_proteins.json")
-RAW_PLASTICDB_PATH = str(PROJECT_ROOT / "data" / "raw" / "plasticdb" / "plasticdb_proteins.tsv")
 RAW_UNIPROT_NEGATIVES_PATH = str(
     PROJECT_ROOT / "data" / "raw" / "uniprot" / "uniprot_esterase_negatives.tsv"
 )
@@ -153,11 +159,47 @@ def extract_pazy_pet_positives(pazy_dataset: pd.DataFrame) -> pd.DataFrame:
     pet_positives["pet_degradation_label"] = 1
     pet_positives["evidence_source"] = "PAZy (verified PET)"
 
+    fungal_markers = (
+        "fusarium",
+        "aspergillus",
+        "humicola",
+        "thermoascus",
+        "penicillium",
+        "trichoderma",
+        "candida",
+        "saccharomyces",
+        "schizosaccharomyces",
+        "cryptococcus",
+        "thermomucor",
+        "malbranchea",
+        "talaromyces",
+        "pyrenochaeta",
+        "fungi",
+    )
+    domains = []
+    for org in pet_positives["organism_name"]:
+        if not org or pd.isna(org):
+            domains.append("Unknown")
+        else:
+            lower_name = str(org).lower()
+            if any(marker in lower_name for marker in fungal_markers):
+                domains.append("Fungi")
+            elif any(tag in lower_name for tag in ("metagenome", "environmental", "uncultured")):
+                domains.append("Unknown")
+            else:
+                domains.append("Bacteria")
+    pet_positives["taxonomic_domain"] = domains
+    pet_positives["ec_number"] = None
+    pet_positives["is_secreted"] = None
+
     selected_columns = [
         "protein_id",
         "protein_name",
         "uniprot_accession",
         "organism_name",
+        "taxonomic_domain",
+        "ec_number",
+        "is_secreted",
         "sequence_length",
         "pet_degradation_label",
         "evidence_source",
@@ -174,23 +216,34 @@ def fetch_uniprot_negative_hydrolases(
 ) -> pd.DataFrame:
     """
     Downloads reviewed microbial (Bacteria/Fungi) carboxylic ester hydrolases
-    (EC 3.1.1.*) from UniProt Swiss-Prot to serve as hard biological negative controls
-    matching the taxonomic domain and length range of PAZy PETases.
+    (EC 3.1.1.*) from UniProt Swiss-Prot, excluding known PETase EC 3.1.1.101
+    and plastic-related protein names. Caches the raw TSV locally.
     """
     cache_file = Path(cache_path)
-    if not cache_file.exists():
+    required_columns = {"Entry", "Sequence", "Taxonomic lineage", "Signal peptide"}
+    needs_download = not cache_file.exists()
+
+    if not needs_download:
+        existing_cols = set(pd.read_csv(cache_file, sep="\t", nrows=0).columns)
+        if not required_columns.issubset(existing_cols):
+            needs_download = True
+
+    if needs_download:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
+        exclusion_filter = (
+            'NOT ec:3.1.1.101 NOT protein_name:PETase NOT protein_name:"polyethylene terephthalate"'
+        )
         query_strings = [
-            f"(ec:3.1.1.*) AND (reviewed:true) AND (taxonomy_id:2 OR taxonomy_id:4751) AND (length:[{min_length} TO {max_length}])",
-            "(ec:3.1.1.*) AND (reviewed:true) AND (taxonomy_id:2 OR taxonomy_id:4751) AND (length:[200 TO 450])",
+            f"(ec:3.1.1.*) AND (reviewed:true) AND (taxonomy_id:2 OR taxonomy_id:4751) AND (length:[{min_length} TO {max_length}]) AND {exclusion_filter}",
+            f"(ec:3.1.1.*) AND (reviewed:true) AND (taxonomy_id:2 OR taxonomy_id:4751) AND (length:[200 TO 450]) AND {exclusion_filter}",
         ]
         frames = []
+        fields = "accession,protein_name,organism_name,ec,lineage,cc_subcellular_location,ft_signal,length,sequence"
         for query_string in query_strings:
             encoded_query = urllib.parse.quote(query_string)
             request_url = (
                 f"{UNIPROT_API_URL}?query={encoded_query}"
-                f"&format=tsv&fields=accession,protein_name,organism_name,length,sequence"
-                f"&size={max_records}"
+                f"&format=tsv&fields={fields}&size={max_records}"
             )
             request = urllib.request.Request(
                 request_url,
@@ -214,6 +267,26 @@ def fetch_uniprot_negative_hydrolases(
             "protein_name": raw_uniprot["Protein names"].astype(str),
             "uniprot_accession": raw_uniprot["Entry"].astype(str),
             "organism_name": raw_uniprot["Organism"].astype(str),
+            "taxonomic_domain": [
+                "Bacteria"
+                if pd.notna(lin) and "Bacteria" in str(lin)
+                else ("Fungi" if pd.notna(lin) and "Fungi" in str(lin) else "Unknown")
+                for lin in raw_uniprot["Taxonomic lineage"]
+            ],
+            "ec_number": raw_uniprot["EC number"].astype(str).replace("nan", None),
+            "is_secreted": [
+                int(
+                    (pd.notna(sig) and bool(str(sig).strip()))
+                    or (
+                        pd.notna(loc)
+                        and ("secreted" in str(loc).lower() or "extracellular" in str(loc).lower())
+                    )
+                )
+                for sig, loc in zip(
+                    raw_uniprot["Signal peptide"],
+                    raw_uniprot["Subcellular location [CC]"],
+                )
+            ],
             "sequence_length": raw_uniprot["sequence"].str.len(),
             "pet_degradation_label": 0,
             "evidence_source": "UniProt Swiss-Prot (EC 3.1.1.* control)",
@@ -247,6 +320,109 @@ def harmonize_sequences_and_lengths(
     return harmonized.reset_index(drop=True)
 
 
+def filter_pazy_homologs(
+    negative_candidates: pd.DataFrame,
+    pazy_dataset: pd.DataFrame,
+    min_sequence_identity: float = 0.70,
+    coverage: float = 0.80,
+) -> tuple[pd.DataFrame, int]:
+    """
+    Excludes any negative candidate sharing >= min_sequence_identity (at given coverage)
+    with any sequence in the full PAZy snapshot (including non-PET entries).
+    Uses MMseqs2 if available, otherwise falls back to 3-mer cosine similarity.
+    """
+    if len(negative_candidates) == 0:
+        return negative_candidates, 0
+
+    mmseqs_executable = _find_mmseqs_executable()
+    matched_negative_ids: set[str] = set()
+
+    if mmseqs_executable is not None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            neg_fasta = export_sequences_to_fasta(
+                negative_candidates, tmp_path / "negatives.fasta"
+            )
+            pazy_fasta = export_sequences_to_fasta(
+                pazy_dataset, tmp_path / "pazy_all.fasta"
+            )
+            neg_db = tmp_path / "negDB"
+            pazy_db = tmp_path / "pazyDB"
+            result_db = tmp_path / "searchDB"
+            search_tmp = tmp_path / "search_tmp"
+            search_tmp.mkdir(parents=True, exist_ok=True)
+            alignment_tsv = tmp_path / "alignments.tsv"
+
+            subprocess.run(
+                [mmseqs_executable, "createdb", str(neg_fasta), str(neg_db)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            subprocess.run(
+                [mmseqs_executable, "createdb", str(pazy_fasta), str(pazy_db)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            subprocess.run(
+                [
+                    mmseqs_executable,
+                    "search",
+                    str(neg_db),
+                    str(pazy_db),
+                    str(result_db),
+                    str(search_tmp),
+                    "--min-seq-id",
+                    str(min_sequence_identity),
+                    "-c",
+                    str(coverage),
+                    "--cov-mode",
+                    "0",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            subprocess.run(
+                [
+                    mmseqs_executable,
+                    "convertalis",
+                    str(neg_db),
+                    str(pazy_db),
+                    str(result_db),
+                    str(alignment_tsv),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            if alignment_tsv.exists() and alignment_tsv.stat().st_size > 0:
+                hits = pd.read_csv(alignment_tsv, sep="\t", header=None, usecols=[0], dtype=str)
+                matched_negative_ids = set(hits[0].tolist())
+    else:
+        all_seqs = list(negative_candidates["sequence"]) + list(pazy_dataset["sequence"])
+        kmer_profiles = [
+            Counter(seq[i : i + 3] for i in range(max(len(seq) - 2, 0)))
+            for seq in all_seqs
+        ]
+        kmer_matrix = normalize(
+            DictVectorizer(sparse=True).fit_transform(kmer_profiles), norm="l2"
+        )
+        n_neg = len(negative_candidates)
+        sim_matrix = cosine_similarity(kmer_matrix[:n_neg], kmer_matrix[n_neg:])
+        max_sim = sim_matrix.max(axis=1)
+        matched_indices = max_sim >= min_sequence_identity
+        matched_negative_ids = set(
+            negative_candidates.loc[matched_indices, "protein_id"].astype(str)
+        )
+
+    filtered = negative_candidates[
+        ~negative_candidates["protein_id"].astype(str).isin(matched_negative_ids)
+    ].reset_index(drop=True)
+    return filtered, len(matched_negative_ids)
+
+
 def build_curated_pet_dataset(
     pazy_dataset: pd.DataFrame,
     negative_controls: pd.DataFrame,
@@ -254,13 +430,14 @@ def build_curated_pet_dataset(
     max_length: int | None = None,
     strip_initial_methionine: bool = True,
     balance_classes: bool = True,
+    homolog_identity_threshold: float = 0.70,
     random_seed: int = 42,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Combines verified PAZy PET positives with UniProt Swiss-Prot negative controls.
-    Harmonizes initial methionine and sequence length across both sources, removes
-    any negative candidate overlapping with PAZy, filters non-canonical amino acids,
-    and deduplicates exact sequences.
+    Harmonizes initial methionine, removes PAZy sequence/accession/homolog overlaps,
+    and performs multi-factor stratified sampling by (taxonomic_domain, 50-aa length_bin)
+    prioritizing secreted negatives.
     """
     canonical_amino_acids = set("ACDEFGHIKLMNPQRSTVWY")
 
@@ -289,23 +466,60 @@ def build_curated_pet_dataset(
         & (~clean_negatives["sequence"].isin(pazy_harmonized_sequences))
         & (~clean_negatives["uniprot_accession"].isin(pazy_accessions))
         & (clean_negatives["sequence"].apply(lambda seq: not (set(seq) - canonical_amino_acids)))
-    ].drop_duplicates(subset=["sequence"]).copy()
+    ].drop_duplicates(subset=["sequence"]).reset_index(drop=True)
+
+    clean_negatives, homologs_removed = filter_pazy_homologs(
+        clean_negatives,
+        pazy_dataset,
+        min_sequence_identity=homolog_identity_threshold,
+        coverage=0.80,
+    )
 
     if balance_classes:
-        length_bins = [
-            ("short", lambda lengths: lengths < 200),
-            ("core", lambda lengths: (lengths >= 200) & (lengths <= 450)),
-            ("long", lambda lengths: lengths > 450),
-        ]
-        matched_parts = []
-        for _, mask_fn in length_bins:
-            pos_count = int(mask_fn(positives["sequence_length"]).sum())
-            neg_pool = clean_negatives[mask_fn(clean_negatives["sequence_length"])]
-            if pos_count > 0 and len(neg_pool) >= pos_count:
-                matched_parts.append(neg_pool.sample(n=pos_count, random_state=random_seed))
-            elif pos_count > 0:
-                matched_parts.append(neg_pool)
-        clean_negatives = pd.concat(matched_parts, ignore_index=True)
+        positives["length_bin"] = (positives["sequence_length"] // 50) * 50
+        clean_negatives["length_bin"] = (clean_negatives["sequence_length"] // 50) * 50
+
+        selected_indices: list[int] = []
+        used_indices: set[int] = set()
+
+        for (domain, length_bin), pos_group in positives.groupby(["taxonomic_domain", "length_bin"]):
+            needed = len(pos_group)
+            stratum_pool = clean_negatives[
+                (clean_negatives["taxonomic_domain"] == domain)
+                & (clean_negatives["length_bin"] == length_bin)
+                & (~clean_negatives.index.isin(used_indices))
+            ]
+            # Prioritize secreted negatives first within the stratum
+            secreted_pool = stratum_pool[stratum_pool["is_secreted"] == 1]
+            non_secreted_pool = stratum_pool[stratum_pool["is_secreted"] == 0]
+
+            chosen = []
+            if len(secreted_pool) >= needed:
+                chosen = secreted_pool.sample(n=needed, random_state=random_seed).index.tolist()
+            else:
+                chosen.extend(secreted_pool.index.tolist())
+                remaining = needed - len(chosen)
+                if len(non_secreted_pool) >= remaining:
+                    chosen.extend(
+                        non_secreted_pool.sample(n=remaining, random_state=random_seed).index.tolist()
+                    )
+                else:
+                    chosen.extend(non_secreted_pool.index.tolist())
+
+            selected_indices.extend(chosen)
+            used_indices.update(chosen)
+
+        # Fill any shortfall from nearest length_bin within same domain, then global pool
+        shortfall = len(positives) - len(selected_indices)
+        if shortfall > 0:
+            remaining_pool = clean_negatives[~clean_negatives.index.isin(used_indices)]
+            # Prefer secreted negatives in the remaining pool
+            remaining_sorted = remaining_pool.sort_values("is_secreted", ascending=False)
+            extra = remaining_sorted.head(shortfall).index.tolist()
+            selected_indices.extend(extra)
+
+        clean_negatives = clean_negatives.loc[selected_indices].drop(columns=["length_bin"]).copy()
+        positives = positives.drop(columns=["length_bin"])
 
     curated_dataset = (
         pd.concat([positives, clean_negatives], ignore_index=True)
@@ -313,11 +527,14 @@ def build_curated_pet_dataset(
         .reset_index(drop=True)
     )
 
+    neg_subset = curated_dataset[curated_dataset["pet_degradation_label"] == 0]
     summary_table = pd.DataFrame(
         [
             {"metric": "Total PAZy records loaded", "count": len(pazy_dataset)},
-            {"metric": "Verified PET positives (harmonized 200-450 aa)", "count": int((curated_dataset["pet_degradation_label"] == 1).sum())},
-            {"metric": "Curated negative controls (UniProt EC 3.1.1.*)", "count": int((curated_dataset["pet_degradation_label"] == 0).sum())},
+            {"metric": "Verified PET positives (PAZy, harmonized)", "count": int((curated_dataset["pet_degradation_label"] == 1).sum())},
+            {"metric": f"UniProt homologs removed (>= {int(homolog_identity_threshold*100)}% ID to PAZy)", "count": homologs_removed},
+            {"metric": "Curated negative controls (UniProt EC 3.1.1.*)", "count": len(neg_subset)},
+            {"metric": "Secreted negative controls selected", "count": int((neg_subset["is_secreted"] == 1).sum())},
             {"metric": "Final curated dataset size", "count": len(curated_dataset)},
         ]
     )
@@ -348,3 +565,191 @@ def export_sequences_to_fasta(
             fasta_file.write(f">{sequence_identifier}\n{sequence}\n")
 
     return output_path
+
+
+# ==============================================================================
+# Used in: notebooks/07_external_generalization.ipynb
+# ==============================================================================
+
+
+def build_external_uniprot_screening_dataset(
+    curated_pet_dataset: pd.DataFrame,
+    pazy_dataset: pd.DataFrame,
+    per_cohort_limit: int = 500,
+    min_length: int = 176,
+    max_length: int = 770,
+    output_csv_path: str | Path = PROJECT_ROOT / "data" / "processed" / "external" / "uniprot_external_screening.csv",
+) -> pd.DataFrame:
+    """
+    Fetches reviewed UniProt Swiss-Prot enzymes across 4 biological cohorts,
+    harmonizes sequences (canonical AAs, strip initial M), excludes any overlap
+    or >= 30% sequence identity homologs to the PET training set, and saves CSV.
+    """
+    cohorts = {
+        "Unseen Microbial Esterases (EC 3.1.1.*)": (
+            f"(ec:3.1.1.*) AND (reviewed:true) AND (taxonomy_id:2 OR taxonomy_id:4751) "
+            f"AND (length:[{min_length} TO {max_length}]) NOT ec:3.1.1.101"
+        ),
+        "Other Microbial Hydrolases (EC 3.* excl. 3.1.1.*)": (
+            f"(ec:3.*) NOT (ec:3.1.1.*) AND (reviewed:true) AND (taxonomy_id:2 OR taxonomy_id:4751) "
+            f"AND (length:[{min_length} TO {max_length}])"
+        ),
+        "Eukaryotic Esterases (EC 3.1.1.*)": (
+            f"(ec:3.1.1.*) AND (reviewed:true) NOT (taxonomy_id:2) NOT (taxonomy_id:4751) "
+            f"AND (length:[{min_length} TO {max_length}])"
+        ),
+        "Non-Hydrolase Enzymes (EC 1,2,4,5,6)": (
+            f"(ec:1.* OR ec:2.* OR ec:4.* OR ec:5.* OR ec:6.*) AND (reviewed:true) "
+            f"AND (length:[{min_length} TO {max_length}])"
+        ),
+    }
+
+    canonical_amino_acids = set("ACDEFGHIKLMNPQRSTVWY")
+    existing_sequences = set(curated_pet_dataset["sequence"].astype(str)) | set(
+        pazy_dataset["sequence"].astype(str)
+    )
+    existing_accessions = set(
+        curated_pet_dataset["uniprot_accession"].dropna().astype(str).str.strip()
+    ) | set(pazy_dataset["uniprot_accession"].dropna().astype(str).str.strip())
+
+    cohort_frames = []
+    for cohort_name, query_string in cohorts.items():
+        encoded_query = urllib.parse.quote(query_string)
+        request_url = (
+            f"{UNIPROT_API_URL}?query={encoded_query}"
+            f"&format=tsv&fields=accession,protein_name,organism_name,ec,length,sequence"
+            f"&size={per_cohort_limit}"
+        )
+        request = urllib.request.Request(request_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            tsv_text = response.read().decode("utf-8")
+
+        raw_df = pd.read_csv(io.StringIO(tsv_text), sep="\t").dropna(subset=["Sequence"])
+        raw_df["sequence"] = (
+            raw_df["Sequence"].astype(str).str.replace(r"\s+", "", regex=True).str.upper()
+        )
+        frame = pd.DataFrame(
+            {
+                "protein_id": "EXT_" + raw_df["Entry"].astype(str),
+                "protein_name": raw_df["Protein names"].astype(str),
+                "uniprot_accession": raw_df["Entry"].astype(str),
+                "organism_name": raw_df["Organism"].astype(str),
+                "ec_number": raw_df["EC number"].astype(str).replace("nan", None),
+                "cohort": cohort_name,
+                "sequence": raw_df["sequence"],
+            }
+        )
+
+        def _is_valid_cohort_ec(ec_value: object) -> bool:
+            if pd.isna(ec_value) or not str(ec_value).strip():
+                return cohort_name == "Non-Hydrolase Enzymes (EC 1,2,4,5,6)"
+            ec_codes = [code.strip() for code in str(ec_value).split(";") if code.strip()]
+            if cohort_name in (
+                "Unseen Microbial Esterases (EC 3.1.1.*)",
+                "Eukaryotic Esterases (EC 3.1.1.*)",
+            ):
+                return any(c.startswith("3.1.1.") for c in ec_codes) and not any(
+                    c == "3.1.1.101" for c in ec_codes
+                )
+            if cohort_name == "Other Microbial Hydrolases (EC 3.* excl. 3.1.1.*)":
+                return any(c.startswith("3.") for c in ec_codes) and not any(
+                    c.startswith("3.1.1.") for c in ec_codes
+                )
+            return not any(c.startswith("3.") for c in ec_codes)
+
+        frame = frame[frame["ec_number"].apply(_is_valid_cohort_ec)]
+        cohort_frames.append(frame)
+
+    external_df = pd.concat(cohort_frames, ignore_index=True).drop_duplicates(subset=["sequence"])
+    external_df = harmonize_sequences_and_lengths(external_df, strip_initial_methionine=True)
+    external_df = external_df[
+        (~external_df["sequence"].isin(existing_sequences))
+        & (~external_df["uniprot_accession"].isin(existing_accessions))
+        & (external_df["sequence"].apply(lambda seq: not (set(seq) - canonical_amino_acids)))
+    ].reset_index(drop=True)
+
+    # Exclude >= 30% sequence identity homologs to the PET training set
+    external_df, homologs_removed = filter_pazy_homologs(
+        external_df,
+        curated_pet_dataset,
+        min_sequence_identity=0.30,
+        coverage=0.80,
+    )
+    print(f"External UniProt screening: removed {homologs_removed} sequences with >= 30% ID to training set.")
+
+    output_path = Path(output_csv_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    external_df.to_csv(output_path, index=False)
+    return external_df
+
+
+def build_pazy_non_pet_zeroshot_dataset(
+    pazy_dataset: pd.DataFrame,
+    curated_pet_dataset: pd.DataFrame,
+    output_csv_path: str | Path = PROJECT_ROOT / "data" / "processed" / "external" / "pazy_non_pet_zeroshot.csv",
+) -> pd.DataFrame:
+    """
+    Extracts held-out PAZy enzymes (reported_on_pet == 0), harmonizes sequences,
+    assigns polymer chemistry categories, computes max sequence identity against
+    the PET training positives via MMseqs2, and saves CSV.
+    """
+    non_pet = pazy_dataset[pazy_dataset["reported_on_pet"] == 0].copy()
+    non_pet["protein_id"] = "PAZY_" + non_pet["protein_id"].astype(str)
+    non_pet = harmonize_sequences_and_lengths(non_pet, strip_initial_methionine=True)
+
+    categories = []
+    for substrates in non_pet["reported_substrates"].fillna(""):
+        sub_lower = substrates.lower()
+        if any(k in sub_lower for k in ("pbat", "pef", "pbt", "furanoate", "terephthalate")):
+            categories.append("Aromatic / Semi-Aromatic Polyesters")
+        elif any(k in sub_lower for k in ("pla", "pbs", "pcl", "pha", "phb", "polylactic", "succinate", "hydroxyalkanoate")):
+            categories.append("Aliphatic Polyesters")
+        elif any(k in sub_lower for k in ("pur", "polyurethane")):
+            categories.append("Polyurethanes (PUR)")
+        else:
+            categories.append("Other / Non-Polyester")
+    non_pet["polymer_category"] = categories
+
+    pet_positives = curated_pet_dataset[curated_pet_dataset["pet_degradation_label"] == 1]
+    max_identity_map: dict[str, float] = {}
+    mmseqs_executable = _find_mmseqs_executable()
+
+    if mmseqs_executable is not None and len(non_pet) > 0:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            query_fasta = export_sequences_to_fasta(non_pet, tmp_path / "query.fasta")
+            target_fasta = export_sequences_to_fasta(pet_positives, tmp_path / "target.fasta")
+            query_db, target_db, result_db = tmp_path / "qDB", tmp_path / "tDB", tmp_path / "resDB"
+            search_tmp_dir = tmp_path / "search_tmp_dir"
+            search_tmp_dir.mkdir(parents=True, exist_ok=True)
+            alignment_tsv = tmp_path / "aln.tsv"
+
+            subprocess.run([mmseqs_executable, "createdb", str(query_fasta), str(query_db)], check=True, capture_output=True)
+            subprocess.run([mmseqs_executable, "createdb", str(target_fasta), str(target_db)], check=True, capture_output=True)
+            subprocess.run(
+                [mmseqs_executable, "search", str(query_db), str(target_db), str(result_db), str(search_tmp_dir), "--min-seq-id", "0.20", "-c", "0.50", "--cov-mode", "0"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run([mmseqs_executable, "convertalis", str(query_db), str(target_db), str(result_db), str(alignment_tsv)], check=True, capture_output=True)
+            if alignment_tsv.exists() and alignment_tsv.stat().st_size > 0:
+                hits = pd.read_csv(alignment_tsv, sep="\t", header=None, usecols=[0, 2], names=["query_id", "pident"])
+                max_identity_map = hits.groupby("query_id")["pident"].max().to_dict()
+
+    non_pet["max_pet_identity"] = non_pet["protein_id"].astype(str).map(max_identity_map).fillna(0.0)
+
+    selected_cols = [
+        "protein_id",
+        "protein_name",
+        "organism_name",
+        "sequence_length",
+        "reported_substrates",
+        "polymer_category",
+        "max_pet_identity",
+        "sequence",
+    ]
+    result_df = non_pet[selected_cols].reset_index(drop=True)
+    output_path = Path(output_csv_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    result_df.to_csv(output_path, index=False)
+    return result_df
