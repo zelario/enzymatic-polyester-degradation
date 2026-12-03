@@ -56,7 +56,7 @@ The pipeline covers end-to-end remote-homology PETase prediction and biological 
    - Keep standalone GPU/Colab helper utilities isolated in `notebooks/helpers/` without numbering.
 
 9. **Data Directory Structure & Evaluation Standards:**
-   - Organize datasets by stage under `data/raw/{pazy,uniprot}/` and `data/processed/{baseline,curated,clustering,embeddings,external}/`.
+   - Organize datasets by stage under `data/raw/{pazy,uniprot}/` and `data/processed/{baseline,dataset,embeddings,external,results}/`.
    - Evaluate homology-reduced splits using `StratifiedGroupKFold` inside `Pipeline` objects, reporting `accuracy`, `precision`, `recall`, `f1_score`, and `roc_auc`.
 
 ---

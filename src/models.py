@@ -2,6 +2,9 @@
 # Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
 # ==============================================================================
 
+from pathlib import Path
+
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
@@ -329,3 +332,85 @@ def collect_out_of_fold_predictions(
     predictions_df = pd.DataFrame(oof_rows).sort_values("row_index").set_index("row_index")
     fold_metrics_df = pd.DataFrame(fold_rows)
     return predictions_df, fold_metrics_df
+
+
+# ==============================================================================
+# Used in: notebooks/05_model_comparison.ipynb, 07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
+# ==============================================================================
+
+
+def fit_final_pet_models(
+    train_features: pd.DataFrame | np.ndarray,
+    train_embeddings: np.ndarray,
+    train_labels: pd.Series | np.ndarray,
+    features_pca_components: int = 30,
+    embeddings_pca_components: int = 50,
+    random_seed: int = 42,
+):
+    """
+    Fits the two selected final models on 100% of the harmonized PET dataset:
+    - Manual features: StandardScaler + PCA(30) + LogisticRegression
+    - ESM-2 embeddings: StandardScaler + PCA(50) + SVC(kernel='rbf')
+    """
+    from sklearn.decomposition import PCA
+    from sklearn.svm import SVC
+
+    features_pipeline = make_pipeline(
+        StandardScaler(),
+        PCA(n_components=features_pca_components, random_state=random_seed),
+        LogisticRegression(max_iter=1000, C=1.0, random_state=random_seed),
+    )
+    embeddings_pipeline = make_pipeline(
+        StandardScaler(),
+        PCA(n_components=embeddings_pca_components, random_state=random_seed),
+        SVC(kernel="rbf", C=1.0, random_state=random_seed),
+    )
+
+    features_pipeline.fit(train_features, train_labels)
+    embeddings_pipeline.fit(train_embeddings, train_labels)
+    return features_pipeline, embeddings_pipeline
+
+
+def save_final_pet_models(
+    features_pipeline,
+    embeddings_pipeline,
+    models_dir: str | Path = Path("models"),
+) -> tuple[Path, Path]:
+    """Saves the two fitted final PET pipelines to disk using joblib."""
+    output_dir = Path(models_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    features_path = output_dir / "pet_features_lr.joblib"
+    embeddings_path = output_dir / "pet_embeddings_svm.joblib"
+    joblib.dump(features_pipeline, features_path)
+    joblib.dump(embeddings_pipeline, embeddings_path)
+    return features_path, embeddings_path
+
+
+def load_final_pet_models(
+    models_dir: str | Path = Path("models"),
+):
+    """Loads the two pre-trained final PET pipelines from disk."""
+    input_dir = Path(models_dir)
+    features_pipeline = joblib.load(input_dir / "pet_features_lr.joblib")
+    embeddings_pipeline = joblib.load(input_dir / "pet_embeddings_svm.joblib")
+    return features_pipeline, embeddings_pipeline
+
+
+def score_external_dataset(
+    external_dataset: pd.DataFrame,
+    external_features: pd.DataFrame | np.ndarray,
+    external_embeddings: np.ndarray,
+    features_pipeline,
+    embeddings_pipeline,
+) -> pd.DataFrame:
+    """
+    Scores an external dataset with both fitted PET models, adding binary
+    predictions and continuous confidence scores (predict_proba for LR,
+    decision_function for RBF SVM).
+    """
+    scored = external_dataset.copy()
+    scored["features_pred"] = features_pipeline.predict(external_features)
+    scored["features_score"] = features_pipeline.predict_proba(external_features)[:, 1]
+    scored["embeddings_pred"] = embeddings_pipeline.predict(external_embeddings)
+    scored["embeddings_score"] = embeddings_pipeline.decision_function(external_embeddings)
+    return scored

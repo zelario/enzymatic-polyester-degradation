@@ -14,7 +14,9 @@ from sklearn.preprocessing import normalize
 
 def _find_mmseqs_executable() -> str | None:
     """Finds the MMseqs2 executable in PATH or the local Windows install folder."""
-    local_windows_exe = Path.home() / ".local" / "mmseqs" / "mmseqs" / "bin" / "mmseqs.exe"
+    local_windows_exe = (
+        Path.home() / ".local" / "mmseqs" / "mmseqs" / "bin" / "mmseqs.exe"
+    )
     if local_windows_exe.exists():
         return str(local_windows_exe)
 
@@ -97,7 +99,9 @@ def run_mmseqs2_clustering(
     )
     representative_to_index = {
         representative: index
-        for index, representative in enumerate(cluster_table["representative_id"].unique())
+        for index, representative in enumerate(
+            cluster_table["representative_id"].unique()
+        )
     }
     cluster_table["cluster_id"] = cluster_table["representative_id"].map(
         representative_to_index
@@ -179,7 +183,9 @@ def cluster_dataset_by_identity(
                 id_column=id_column,
             )
 
-        clustered_dataset[column_name] = clustered_dataset[id_column].map(cluster_mapping)
+        clustered_dataset[column_name] = clustered_dataset[id_column].map(
+            cluster_mapping
+        )
 
         cluster_sizes = clustered_dataset[column_name].value_counts()
         summary_records.append(

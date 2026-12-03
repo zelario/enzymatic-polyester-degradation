@@ -11,7 +11,9 @@
 5. `notebooks/04_embeddings_trained_models.ipynb` — Frozen ESM-2 (650M) embedding evaluation across 70% → 50% → 30% homology splits.
 6. `notebooks/05_model_comparison.ipynb` — Side-by-side comparison of manual features vs. ESM-2 embeddings and final model selection at 30% identity.
 7. `notebooks/06_biological_interpretation.ipynb` — Error concordance, 30% mega-cluster fold shift, and false negative / false positive deep dive.
-8. `notebooks/helpers/esm2_embeddings.ipynb` — Standalone Colab/GPU helper for extracting frozen ESM-2 embeddings.
+8. `notebooks/07_external_generalization.ipynb` — External specificity stress test on 1,430 unseen UniProt Swiss-Prot enzymes (`< 30%` identity).
+9. `notebooks/08_cross_polymer_zeroshot.ipynb` — Cross-polymer zero-shot generalization on 91 held-out PAZy non-PET polyester and polyurethane enzymes.
+10. `notebooks/helpers/esm2_embeddings.ipynb` — Standalone Colab/GPU helper for extracting frozen ESM-2 embeddings.
 
 ## Running
 

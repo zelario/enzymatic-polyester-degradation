@@ -342,3 +342,54 @@ def plot_representation_comparison(
     axis.legend(title="Representation", frameon=True, loc="lower right")
     plt.tight_layout()
     plt.show()
+
+
+# ==============================================================================
+# Used in: notebooks/07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
+# ==============================================================================
+
+
+def plot_external_rates_by_group(
+    summary_dataframe: pd.DataFrame,
+    group_column: str,
+    rate_label: str,
+    title: str,
+):
+    """
+    Plots a grouped bar chart comparing Manual Features (LR) vs. ESM-2 (SVM)
+    positive prediction rates (FPR or Zero-Shot Recall) across biological groups.
+    """
+    sns.set_theme(style="whitegrid", context="notebook")
+    melted = summary_dataframe.melt(
+        id_vars=[group_column],
+        value_vars=["features_rate", "embeddings_rate"],
+        var_name="model",
+        value_name="rate",
+    )
+    melted["model"] = melted["model"].map(
+        {
+            "features_rate": "Manual Features (LR, PCA=30)",
+            "embeddings_rate": "ESM-2 Embeddings (SVM, PCA=50)",
+        }
+    )
+
+    figure, axis = plt.subplots(figsize=(10, 5))
+    bar_plot = sns.barplot(
+        data=melted,
+        x=group_column,
+        y="rate",
+        hue="model",
+        palette=["#2b5c8f", "#2a9d8f"],
+        ax=axis,
+    )
+    for container in bar_plot.containers:
+        axis.bar_label(container, fmt="%.1f%%", padding=3, fontsize=9, fontweight="bold")
+
+    axis.set_ylim(0, min(115, max(20, melted["rate"].max() * 1.25)))
+    axis.set_title(title, fontweight="bold", pad=12)
+    axis.set_xlabel("")
+    axis.set_ylabel(rate_label)
+    axis.tick_params(axis="x", rotation=15)
+    axis.legend(title="Model", frameon=True, loc="upper right")
+    plt.tight_layout()
+    plt.show()

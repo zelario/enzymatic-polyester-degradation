@@ -8,7 +8,7 @@
 
 ## 1. Dataset & Homology-Reduced Setup
 
-- **Input:** `data/processed/clustering/curated_pet_clusters.csv` (**634 unique sequences**).
+- **Input:** `data/processed/dataset/curated_pet_dataset.csv` (**634 unique sequences**).
   - **Positives (317):** Verified PET-degrading enzymes from PAZy (`reported_on_pet == 1`), harmonized (`176–770 aa`, initial `M` stripped). The 168 PAZy enzymes annotated only on other plastics are excluded rather than falsely labeled `0`.
   - **Negative Controls (317):** Reviewed microbial carboxylic ester hydrolases (`EC 3.1.1.*`, `NOT ec:3.1.1.101`, `176–770 aa`) from UniProt Swiss-Prot, excluding PAZy overlaps and `>= 70%` identity PAZy homologs, and stratified jointly by taxonomic domain (`Bacteria`/`Fungi`), 50-aa length bin, and secretion (`is_secreted`).
 - **Clustering (MMseqs2):** Sequences clustered at **70%** (373 groups), **50%** (253 groups), and **30%** (152 groups) sequence identity (`--cov-mode 0`, coverage `0.8`).
@@ -78,6 +78,15 @@ Unweighted means across 5 `StratifiedGroupKFold` test folds:
   2. **Clustering Composition Visualizations (`notebooks/02_homology_clustering.ipynb`):** Added `plot_top_clusters_composition` in `src/visualizations.py` to plot stacked bar charts of PET positives vs. negative controls in the largest clusters across 70%, 50%, and 30% identity, making the 30% mega-cluster visually explicit.
   3. **Accepted Limitations:** Kept `cluster_id_30` groups intact (no cluster splitting) and accepted UniProt `EC 3.1.1.*` as *putative biological negative controls*.
   4. **Database Source Confounding Mitigation Options:** Documented the `95/317` vs `3/317` missing-`M` and `30/317` length-range discrepancy. Two mitigation paths: **(A)** document as a source/processing limitation (and optionally test stripping N-terminal `M`), or **(B)** fetch canonical UniProt sequences for the **126 / 317** positives that have a `uniprot_accession` (191 lack a `uniprot_accession`).
+- **2026-12-01 — Negative Control Harmonization, Model Selection & Feature Audit (`01`, `03`–`06`):**
+  - Harmonized all curated sequences (`176–770 aa`, initial `M` stripped), excluded `>= 70%` identity PAZy homologs, and stratified UniProt negatives by `(taxonomic_domain, 50-aa length_bin, is_secreted)`.
+  - Selected two final models at 30% identity: **Logistic Regression (`PCA=30`)** for manual features and **SVM RBF (`PCA=50`, `decision_function`, without `probability=True`)** for ESM-2 embeddings.
+  - Moved projected biological feature importance (`pca.components_.T @ lr.coef_[0]`) to the end of `03_features_models.ipynb` (`sequence_length` ranks `31/142`, confirming no length shortcut).
+- **2026-12-03 — External Specificity & Cross-Polymer Zero-Shot (`07_external_generalization.ipynb`, `08_cross_polymer_zeroshot.ipynb`):**
+  - Generated `uniprot_external_screening.csv` (1,430 unseen Swiss-Prot enzymes with strict Python EC validation and `< 30%` ID to PET training) and `pazy_non_pet_zeroshot.csv` (168 held-out PAZy non-PET enzymes), with ESM-2 embeddings verified by `protein_id` order.
+  - Split external evaluation into `07_external_generalization.ipynb` (specificity stress test) and `08_cross_polymer_zeroshot.ipynb` (cross-polymer zero-shot), keeping native score scales (`features_score` in `[0, 1]`, `embeddings_score` in `(-∞, +∞)`) with consistent column order.
+  - **Part 1 (`07`):** ESM-2 SVM achieved **0.00% FPR** on Unseen Microbial Esterases (`0/102`) and Non-Hydrolases (`0/475`), **0.60%** on Other Microbial Hydrolases (`3/497`), and **1.97%** on Eukaryotic Esterases (`7/356`), outperforming Manual Features LR (`4.00%`–`9.86%`). Top ESM-2 external hit (`Q9LE89`, *Chenopodium album* chlorophyllase) is a structurally homologous α/β-hydrolase.
+  - **Part 2 (`08`):** Zero-shot positive prediction rates across 3 polymer groups (91 PAZy non-PET enzymes) followed a clean chemical gradient for ESM-2 SVM: **Aromatic / Semi-Aromatic Polyesters 36.36%** (`4/11`) → **Aliphatic Polyesters 18.60%** (`8/43`) → **Polyurethanes 0.00%** (`0/37`).
 
 ---
 
@@ -86,5 +95,5 @@ Unweighted means across 5 `StratifiedGroupKFold` test folds:
 - [x] Resolved PAZy/UniProt `M`-start discrepancy and length-range confounding via harmonization and stratified sampling in `01_data_curation.ipynb`.
 - [x] Run `03_features_models.ipynb`, `04_embeddings_trained_models.ipynb`, `05_model_comparison.ipynb`, and `06_biological_interpretation.ipynb` on the harmonized dataset.
 - [x] Generate external screening (`uniprot_external_screening.csv`) and PAZy non-PET zero-shot (`pazy_non_pet_zeroshot.csv`) datasets in `data/processed/external/`.
-- [ ] Extract ESM-2 embeddings for both external CSVs in Colab (`notebooks/helpers/esm2_embeddings.ipynb`).
-- [ ] Build and run `notebooks/07_external_generalization.ipynb` (external specificity screening + cross-polymer zero-shot).
+- [x] Extract ESM-2 embeddings for both external CSVs in Colab (`notebooks/helpers/esm2_embeddings.ipynb`).
+- [x] Build and run `notebooks/07_external_generalization.ipynb` (external specificity stress test) and `notebooks/08_cross_polymer_zeroshot.ipynb` (cross-polymer zero-shot).
