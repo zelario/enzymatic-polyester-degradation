@@ -1,24 +1,57 @@
-# Questões para Investigação 
+# Questões para Investigação
 
 Cada ponto abaixo precisa de uma **pesquisa real** e de um **veredicto claro** (Sim / Não / Alternativa) com justificação da literatura para fecharmos as decisões técnicas e o relatório.
 
 ---
 
 ## 1. Limiares de Homologia (MMseqs2)
+
 * O limiar mais baixo de **30% de identidade** chega para garantir que estamos a testar famílias realmente distintas, ou devemos testar algum limiar diferente (ex: 25% ou 40%)?
-* O que está exatamente dentro do maior cluster aos 30% (~159 enzimas)? É biologicamente aceitável mantê-lo inteiro ou faz sentido analisar que subfamílias estão lá dentro?
+  * **Estado:** *Em aberto (em investigação).*
+* O que está exatamente dentro do maior cluster aos 30% (~158 enzimas)? É biologicamente aceitável mantê-lo inteiro ou faz sentido analisar que subfamílias estão lá dentro?
+  * **Estado:** *Em aberto (em investigação).*
+
+---
 
 ## 2. Features Biológicas (`src/features.py`)
-Atualmente extraímos **142 features** (AAC, propriedades físico-químicas, composição regional N/core/C, cisteínas, janela `GxSxG` e dipeptídeos em alfabeto reduzido).
+
+Atualmente extraímos features bioquímicas da sequência primária (originalmente 142: AAC global, propriedades físico-químicas, composição regional N/core/C, cisteínas, janela `GxSxG` e dipeptídeos em alfabeto reduzido).
+
 * Quais destas features têm **realmente** suporte na literatura de PETases/cutinases e quais são ruído que devemos remover?
+  * **Veredicto:** **Manter 86 features (Bloco 2)** e **remover 56 features** (20 AAC globais + 36 dipeptídeos em alfabeto reduzido).
+  * **Justificação biológica e experimental:**
+    * **Com suporte forte na literatura:**
+      1. **Cisteínas (contagem, paridade e espaçamento):** todas as hidrolases ativas em PET partilham uma ponte dissulfeto conservada perto do C-terminal (ex.: Cys273-Cys289 na *IsPETase*), e as PETases de Tipo II têm uma segunda ponte exclusiva junto ao sítio ativo (Cys203-Cys239) essencial para a estabilidade térmica e integridade da fenda catalítica. A remoção desta ponte (C203A/C239A) faz a $T_m$ cair de 46,8 °C para 33,6 °C e reduz drasticamente a atividade [Joo et al., 2018; Austin et al., 2018].
+      2. **Janela ±10 do motivo `GxSxG`:** capta o ambiente hidrofóbico e aromático em redor da serina catalítica (Ser160), refletindo a topologia da fenda [Joo et al., 2018; Austin et al., 2018].
+      3. **Composição regional (N-terminal, core e C-terminal):** distingue padrões locais que se perdem na média global, incluindo a distribuição regional de aromáticos (W, Y, F) e sinais específicos na região N-terminal [Joo et al., 2018].
+      4. **Propriedades físico-químicas globais (pI, carga a pH 7,0, GRAVY e aromaticidade):** refletem a polarização de carga de superfície (ex.: pI 9,6 na *IsPETase* vs. pI 6,3 na *TfCut2*) e a afinidade hidrofóbica/aromática necessária para interagir com o polímero [Austin et al., 2018].
+    * **Removidas por redundância / falta de suporte:** as **20 features de composição global (AAC)** são matematicamente redundantes com a composição regional (e a sua remoção melhorou a Logistic Regression aos 30% de identidade). Os **36 dipeptídeos em alfabeto reduzido** não têm suporte específico na literatura de PETases, trazem ganho marginal na LR e degradam o Histogram Gradient Boosting na ablação aos 30%.
+
 * Que **outras features biológicas** (extraíveis apenas da sequência primária) faltam aqui e fazem diferença comprovada para degradar PET?
+  * **Veredicto:** **Não adicionar mais descritores manuais de sequência; cobrir a lacuna com embeddings ESM-2.**
+  * **Justificação:** Os principais determinantes estruturais adicionais identificados na literatura dependem de geometria 3D e substituições pontuais exatas difíceis de codificar sem alinhamento estrutural: a largura da fenda do sítio ativo (substituição de Phe209/Phe249 por Ser238 na *IsPETase*, reduzindo impedimento estérico), o *loop* estendido na região $\beta 8$-$\alpha 6$ com três resíduos adicionais (Asn244, Ser245, Asn246) que forma os subsítios IIb/IIc, e a orientação espacial dos resíduos aromáticos de $\pi$-$\pi$ stacking (Tyr87, Trp185, Trp159) [Joo et al., 2018; Austin et al., 2018]. É precisamente por isto que os embeddings congelados do modelo de linguagem proteica ESM-2 superam as features manuais aos 30% de identidade.
+
 * O motivo `GxSxG` aparece também em esterases normais (`EC 3.1.1.*`). Que variações específicas à volta desse motivo (ou da tríade `Ser-His-Asp`) distinguem melhor uma PETase de uma esterase comum?
+  * **Veredicto:** **Substituição por Triptofano na posição X1 (`Trp159`) e enriquecimento aromático/hidrofóbico na janela local.**
+  * **Justificação:** No motivo conservado `Gly-X1-Ser-X2-Gly` (*lipase box*), que aloja a serina nucleofílica (Ser160) da tríade Ser-His-Asp, a posição X1 é habitualmente ocupada por Histidina ou Fenilalanina em lipases e cutinases convencionais de Tipo I. Nas PETases como a *IsPETase*, essa posição é ocupada por um Triptofano (`Trp159`), que estende a superfície hidrofóbica adjacente ao sítio ativo e participa diretamente em interações de $\pi$-$\pi$ stacking com o anel benzénico do PET [Joo et al., 2018; Austin et al., 2018].
+
+---
 
 ## 3. Qualidade dos Negativos (`EC 3.1.1.*`) & Tratamento de Sequências
+
 * Usar hidrolases `EC 3.1.1.*` microbianas da UniProt Swiss-Prot (sem estarem no PAZy) é um controlo negativo suficientemente rigoroso, ou há risco real de muitas delas serem cutinases ativas em PET que apenas nunca foram testadas?
+  * **Veredicto:** **Sim, é o controlo negativo mais rigoroso disponível, mas deve ser assumido explicitamente como controlo negativo putativo.**
+  * **Justificação:** Escolher enzimas da mesma superfamília ($\alpha/\beta$-hidrolases com tríade Ser-His-Asp e motivo `GxSxG`) evita atalhos triviais de dobramento ou função geral, forçando o modelo a aprender especificidade para poliésteres; contudo, como a ausência no PAZy não comprova inatividade experimental em PET, algumas cutinases/esterases homólogas podem representar falsos negativos de anotação e devem ser discutidas como controlos negativos putativos.
 * Remover a Metionina inicial (`M`) em todas as sequências é aceitável como uniformização, ou pode apagar algum sinal biológico importante em alguma família específica?
+  * **Estado:** *Em aberto (em investigação).*
 * Devemos tentar prever e remover **péptidos-sinal N-terminais** (para comparar só sequências maduras), ou manter as sequências inteiras e assumir isso como limitação?
+  * **Estado:** *Em aberto (em investigação).*
+
+---
 
 ## 4. Interpretação & Extensões Finais
+
 * Dos erros que o modelo comete aos 30% de identidade, que características biológicas têm as PETases que ele falha?
+  * **Estado:** *Em aberto (em investigação).*
 * Para o estudo bónus (*zero-shot* noutros plásticos usando o modelo de PET), faz sentido biológico esperar melhor transferência para **PBAT/PEF** (aromáticos/cíclicos) do que para **PLA/PBS** (alifáticos)?
+  * **Estado:** *Em aberto (em investigação).*

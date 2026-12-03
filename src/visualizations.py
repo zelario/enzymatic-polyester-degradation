@@ -466,3 +466,45 @@ def plot_external_rates_by_group(
     axis.legend(title="Model", frameon=True, loc="upper right")
     plt.tight_layout()
     plt.show()
+
+
+def plot_feature_block_ablation(ablation_dataframe: pd.DataFrame):
+    """Plot F1-score and ROC-AUC across progressive feature blocks at 30% identity.
+
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    ablation_dataframe : pandas.DataFrame
+        Evaluation table with feature_block, model, f1_score, and roc_auc columns.
+    """
+    sns.set_theme(style="whitegrid", context="notebook")
+    figure, axes = plt.subplots(1, 2, figsize=(14, 5), sharey=True)
+    palette = ["#2b5c8f", "#2a9d8f", "#e07a5f"]
+
+    for axis, metric, label in [
+        (axes[0], "f1_score", "F1-Score"),
+        (axes[1], "roc_auc", "ROC-AUC"),
+    ]:
+        bar_plot = sns.barplot(
+            data=ablation_dataframe,
+            x="feature_block",
+            y=metric,
+            hue="model",
+            palette=palette,
+            ax=axis,
+        )
+        for container in bar_plot.containers:
+            axis.bar_label(container, fmt="%.3f", padding=3, fontsize=8, fontweight="bold")
+        axis.set_ylim(0.0, 1.08)
+        axis.set_title(f"{label} by Feature Block (30% Identity)", fontweight="bold", pad=10)
+        axis.set_xlabel("")
+        axis.set_ylabel(label)
+        axis.tick_params(axis="x", rotation=0)
+        wrapped = [lbl.get_text().replace(" (", "\n(") for lbl in axis.get_xticklabels()]
+        axis.set_xticks(axis.get_xticks())
+        axis.set_xticklabels(wrapped)
+        axis.legend(title="Classifier", frameon=True, loc="lower right")
+
+    plt.tight_layout()
+    plt.show()

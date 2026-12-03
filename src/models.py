@@ -177,15 +177,17 @@ def compute_projected_feature_importance(
     features_df: pd.DataFrame,
     target: pd.Series,
     cluster_groups: pd.Series,
-    pca_components: int = 30,
+    pca_components: int | None = 30,
     cross_validation_folds: int = 5,
     random_seed: int = 42,
 ) -> pd.DataFrame:
-    """Project Logistic Regression weights from PCA space back to original features.
+    """Compute Logistic Regression feature weights across folds at 30% identity.
 
     Used in: notebooks/03_features_models.ipynb
 
-    Computes pca.components_.T @ lr.coef_[0] inside each training fold at 30% identity.
+    When pca_components is set, projects weights from PCA space back to the
+    original features (pca.components_.T @ lr.coef_[0]) inside each training fold.
+    When pca_components is None, uses direct standardized LR coefficients.
 
     Parameters
     ----------
@@ -195,8 +197,8 @@ def compute_projected_feature_importance(
         Binary target labels.
     cluster_groups : pandas.Series
         Cluster IDs (typically cluster_id_30).
-    pca_components : int, optional
-        Number of PCA components (default is 30).
+    pca_components : int or None, optional
+        Number of PCA components, or None for no PCA (default is 30).
     cross_validation_folds : int, optional
         Number of cross-validation folds (default is 5).
     random_seed : int, optional
@@ -205,7 +207,7 @@ def compute_projected_feature_importance(
     Returns
     -------
     importance_df : pandas.DataFrame
-        Features ranked by absolute projected weight with mean_weight and std_weight.
+        Features ranked by absolute mean weight with mean_weight and std_weight.
     """
 
     cross_validator = StratifiedGroupKFold(
@@ -217,16 +219,19 @@ def compute_projected_feature_importance(
     for train_idx, _ in cross_validator.split(
         features_df, target, groups=cluster_groups
     ):
-        pipeline = make_pipeline(
-            StandardScaler(),
-            PCA(n_components=pca_components, random_state=random_seed),
-            LogisticRegression(max_iter=1000, C=1.0, random_state=random_seed),
-        )
+        steps = [StandardScaler()]
+        if pca_components is not None:
+            steps.append(PCA(n_components=pca_components, random_state=random_seed))
+        steps.append(LogisticRegression(max_iter=1000, C=1.0, random_state=random_seed))
+        pipeline = make_pipeline(*steps)
         pipeline.fit(features_df.iloc[train_idx], target.iloc[train_idx])
 
-        pca_step = pipeline.named_steps["pca"]
         lr_step = pipeline.named_steps["logisticregression"]
-        projected_weights = pca_step.components_.T @ lr_step.coef_[0]
+        if pca_components is not None:
+            pca_step = pipeline.named_steps["pca"]
+            projected_weights = pca_step.components_.T @ lr_step.coef_[0]
+        else:
+            projected_weights = lr_step.coef_[0]
         fold_weights.append(projected_weights)
 
     weights_matrix = np.vstack(fold_weights)

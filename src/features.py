@@ -276,7 +276,7 @@ def calculate_reduced_dipeptide_composition(sequence: str) -> dict:
 
 
 def calculate_biological_features(sequence: str) -> dict:
-    """Combine all 142 biological sequence descriptors for a single protein sequence.
+    """Combine all 86 biological sequence descriptors for a single protein sequence.
 
     Used in: notebooks/03_features_models.ipynb
 
@@ -288,7 +288,7 @@ def calculate_biological_features(sequence: str) -> dict:
     Returns
     -------
     biological_features : dict of str to float
-        Dictionary containing all 142 sequence-derived features.
+        Dictionary containing all 86 sequence-derived features (Block 2).
     """
     if not isinstance(sequence, str) or not sequence:
         raise ValueError("Sequence must be a nonempty string of standard amino acids.")
@@ -300,12 +300,10 @@ def calculate_biological_features(sequence: str) -> dict:
         )
 
     features = {"sequence_length": len(sequence)}
-    features.update(calculate_amino_acid_composition(sequence))
     features.update(calculate_global_properties(sequence))
     features.update(calculate_regional_composition(sequence))
     features.update(calculate_cysteine_features(sequence))
     features.update(calculate_motif_window_features(sequence))
-    features.update(calculate_reduced_dipeptide_composition(sequence))
     if not all(math.isfinite(value) for value in features.values()):
         raise ValueError("Biological features must contain only finite values.")
     return features
@@ -314,7 +312,7 @@ def calculate_biological_features(sequence: str) -> dict:
 def extract_biological_features(
     dataset: pd.DataFrame, sequence_column: str = "sequence"
 ) -> pd.DataFrame:
-    """Extract the 142-feature biological matrix for all sequences in a DataFrame.
+    """Extract the 86-feature biological matrix for all sequences in a DataFrame.
 
     Used in: notebooks/03_features_models.ipynb
 
@@ -328,7 +326,7 @@ def extract_biological_features(
     Returns
     -------
     features_df : pandas.DataFrame
-        Numeric feature matrix with 142 biological feature columns.
+        Numeric feature matrix with 86 biological feature columns (Block 2).
     """
     feature_records = [
         calculate_biological_features(sequence) for sequence in dataset[sequence_column]
