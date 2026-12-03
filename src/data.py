@@ -22,14 +22,20 @@ PAZY_API_URL = "https://api.pazy.eu/api/proteins/json/"
 UNIPROT_API_URL = "https://rest.uniprot.org/uniprotkb/search"
 
 
-# ==============================================================================
-# Used in: notebooks/01_data_curation.ipynb
-# ==============================================================================
-
-
 def download_pazy_dataset(destination_path: str = RAW_PAZY_PATH) -> str:
-    """
-    Downloads the PAZy dataset from the official public API if not already present.
+    """Download the PAZy dataset from the official public API if not present locally.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Parameters
+    ----------
+    destination_path : str, optional
+        Local path where the raw PAZy CSV will be saved.
+
+    Returns
+    -------
+    destination_path : str
+        Path to the downloaded or existing PAZy CSV file.
     """
     if os.path.exists(destination_path):
         return destination_path
@@ -40,11 +46,19 @@ def download_pazy_dataset(destination_path: str = RAW_PAZY_PATH) -> str:
 
 
 def load_pazy_dataset(file_path: str = RAW_PAZY_PATH) -> pd.DataFrame:
-    """
-    Loads the PAZy dataset into a pandas DataFrame.
-    Filters out entries without amino acid sequences and standardizes sequence format.
-    Reported substrate flags indicate database annotations, not experimental negatives:
-    a zero means that activity on that substrate is not reported in this snapshot.
+    """Load and normalize the PAZy dataset into a clean enzyme-level DataFrame.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Parameters
+    ----------
+    file_path : str, optional
+        Path to the raw PAZy CSV file.
+
+    Returns
+    -------
+    pazy_dataset : pandas.DataFrame
+        Normalized PAZy DataFrame with sequence lengths and polymer activity flags.
     """
     if not os.path.exists(file_path):
         download_pazy_dataset(file_path)
@@ -102,8 +116,19 @@ def load_pazy_dataset(file_path: str = RAW_PAZY_PATH) -> pd.DataFrame:
 
 
 def check_dataset_quality(dataset: pd.DataFrame) -> pd.Series:
-    """
-    Computes quality control summary metrics for an enzyme sequence dataset.
+    """Compute summary quality-control metrics for a sequence dataset.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        DataFrame containing protein_id, sequence, and sequence_length columns.
+
+    Returns
+    -------
+    quality_report : pandas.Series
+        Counts of total rows, missing IDs/sequences, duplicate sequences, and length range.
     """
 
     canonical_amino_acids = set("ACDEFGHIKLMNPQRSTVWY")
@@ -141,15 +166,22 @@ def check_dataset_quality(dataset: pd.DataFrame) -> pd.Series:
     return pd.Series(quality_summary)
 
 
-# ==============================================================================
-# Used in: notebooks/01_data_curation.ipynb
-# ==============================================================================
-
-
 def extract_pazy_pet_positives(pazy_dataset: pd.DataFrame) -> pd.DataFrame:
-    """
-    Extracts only verified PET-degrading enzymes from the PAZy dataset.
-    Unannotated non-PET entries are excluded rather than treated as negatives.
+    """Extract verified PET-degrading enzymes from the PAZy dataset.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Excludes enzymes not reported on PET rather than treating them as negatives.
+
+    Parameters
+    ----------
+    pazy_dataset : pandas.DataFrame
+        Normalized PAZy dataset from load_pazy_dataset.
+
+    Returns
+    -------
+    positives_df : pandas.DataFrame
+        Deduplicated PET-positive enzymes labeled with pet_degradation_label = 1.
     """
     pet_positives = pazy_dataset[pazy_dataset["reported_on_pet"] == 1].copy()
     pet_positives["protein_id"] = "PAZY_" + pet_positives["protein_id"].astype(str)
@@ -214,10 +246,27 @@ def fetch_uniprot_negative_hydrolases(
     max_length: int = 770,
     cache_path: str | Path = RAW_UNIPROT_NEGATIVES_PATH,
 ) -> pd.DataFrame:
-    """
-    Downloads reviewed microbial (Bacteria/Fungi) carboxylic ester hydrolases
-    (EC 3.1.1.*) from UniProt Swiss-Prot, excluding known PETase EC 3.1.1.101
-    and plastic-related protein names. Caches the raw TSV locally.
+    """Fetch reviewed microbial EC 3.1.1.* esterases from UniProt Swiss-Prot.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Excludes known PETases (EC 3.1.1.101) and caches the raw TSV locally.
+
+    Parameters
+    ----------
+    max_records : int, optional
+        Maximum number of records per taxonomic query (default is 500).
+    min_length : int, optional
+        Minimum sequence length filter (default is 200).
+    max_length : int, optional
+        Maximum sequence length filter (default is 450).
+    cache_path : str, optional
+        Path to cache the downloaded UniProt TSV file.
+
+    Returns
+    -------
+    negatives_df : pandas.DataFrame
+        Cleaned UniProt negative control candidates with parsed EC, domain, and secretion flags.
     """
     cache_file = Path(cache_path)
     required_columns = {"Entry", "Sequence", "Taxonomic lineage", "Signal peptide"}
@@ -308,10 +357,25 @@ def harmonize_sequences_and_lengths(
     max_length: int | None = None,
     strip_initial_methionine: bool = True,
 ) -> pd.DataFrame:
-    """
-    Standardizes sequences across database sources by optionally stripping the
-    initial methionine (M) to remove PAZy/UniProt N-terminal processing bias,
-    and optionally filtering sequences to [min_length, max_length].
+    """Harmonize sequence formatting and filter by amino acid length bounds.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        Input DataFrame with a sequence column.
+    min_length : int, optional
+        Minimum allowed sequence length after harmonization (default is 176).
+    max_length : int, optional
+        Maximum allowed sequence length after harmonization (default is 770).
+    strip_initial_methionine : bool, optional
+        Whether to strip a leading 'M' residue to remove N-terminal bias (default is True).
+
+    Returns
+    -------
+    harmonized_df : pandas.DataFrame
+        Filtered copy with updated sequence and sequence_length columns.
     """
     harmonized = dataset.copy()
     if strip_initial_methionine:
@@ -332,10 +396,29 @@ def filter_pazy_homologs(
     min_sequence_identity: float = 0.70,
     coverage: float = 0.80,
 ) -> tuple[pd.DataFrame, int]:
-    """
-    Excludes any negative candidate sharing >= min_sequence_identity (at given coverage)
-    with any sequence in the full PAZy snapshot (including non-PET entries).
-    Uses MMseqs2 if available, otherwise falls back to 3-mer cosine similarity.
+    """Remove candidate sequences sharing >= min_sequence_identity with a reference set.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Uses MMseqs2 when available, with a k-mer cosine similarity fallback.
+
+    Parameters
+    ----------
+    negative_candidates : pandas.DataFrame
+        Candidate negative sequences to filter.
+    pazy_dataset : pandas.DataFrame
+        Reference dataset (e.g., full PAZy snapshot or PET training set).
+    min_sequence_identity : float, optional
+        Identity threshold above which candidates are excluded (default is 0.70).
+    coverage : float, optional
+        Minimum alignment coverage for MMseqs2 (default is 0.80).
+
+    Returns
+    -------
+    filtered_candidates : pandas.DataFrame
+        Subset of candidates below the sequence identity threshold.
+    removed_count : int
+        Number of homologous candidates removed.
     """
     if len(negative_candidates) == 0:
         return negative_candidates, 0
@@ -443,11 +526,38 @@ def build_curated_pet_dataset(
     homolog_identity_threshold: float = 0.70,
     random_seed: int = 42,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Combines verified PAZy PET positives with UniProt Swiss-Prot negative controls.
-    Harmonizes initial methionine, removes PAZy sequence/accession/homolog overlaps,
-    and performs multi-factor stratified sampling by (taxonomic_domain, 50-aa length_bin)
-    prioritizing secreted negatives.
+    """Build a balanced, bias-harmonized PET positive/negative dataset.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Excludes PAZy overlaps and >= 70% homologs, harmonizes lengths and N-termini,
+    and stratifies negative sampling by taxonomic domain, 50-aa length bin, and secretion.
+
+    Parameters
+    ----------
+    pazy_dataset : pandas.DataFrame
+        Full normalized PAZy dataset.
+    negative_controls : pandas.DataFrame
+        UniProt EC 3.1.1.* negative control candidates.
+    min_length : int, optional
+        Minimum sequence length (default is 176).
+    max_length : int, optional
+        Maximum sequence length (default is 770).
+    strip_initial_methionine : bool, optional
+        Whether to strip leading 'M' residues (default is True).
+    balance_classes : bool, optional
+        Whether to downsample negatives to match positive class size (default is True).
+    homolog_identity_threshold : float, optional
+        Sequence identity threshold for excluding PAZy homologs (default is 0.70).
+    random_seed : int, optional
+        Random seed for reproducible sampling (default is 42).
+
+    Returns
+    -------
+    curated_dataset : pandas.DataFrame
+        Balanced curated dataset ready for homology clustering.
+    summary : dict
+        Summary counts of positives, negatives, and removed homologs.
     """
     canonical_amino_acids = set("ACDEFGHIKLMNPQRSTVWY")
 
@@ -581,19 +691,31 @@ def build_curated_pet_dataset(
     return curated_dataset, summary_table
 
 
-# ==============================================================================
-# Used in: notebooks/02_homology_clustering.ipynb
-# ==============================================================================
-
-
 def export_sequences_to_fasta(
     dataset: pd.DataFrame,
     output_fasta_path: str | Path,
     id_column: str = "protein_id",
     sequence_column: str = "sequence",
 ) -> Path:
-    """
-    Exports enzyme sequences from a DataFrame to a FASTA file.
+    """Export protein sequences from a DataFrame to a FASTA file.
+
+    Used in: notebooks/02_homology_clustering.ipynb
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        DataFrame containing sequence identifiers and amino acid sequences.
+    output_fasta_path : str or Path
+        Destination path for the output FASTA file.
+    id_column : str, optional
+        Column name for FASTA headers (default is "protein_id").
+    sequence_column : str, optional
+        Column name for sequences (default is "sequence").
+
+    Returns
+    -------
+    output_path : Path
+        Path to the written FASTA file.
     """
     output_path = Path(output_fasta_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -605,11 +727,6 @@ def export_sequences_to_fasta(
             fasta_file.write(f">{sequence_identifier}\n{sequence}\n")
 
     return output_path
-
-
-# ==============================================================================
-# Used in: notebooks/07_external_generalization.ipynb
-# ==============================================================================
 
 
 def build_external_uniprot_screening_dataset(
@@ -624,10 +741,32 @@ def build_external_uniprot_screening_dataset(
     / "external"
     / "uniprot_external_screening.csv",
 ) -> pd.DataFrame:
-    """
-    Fetches reviewed UniProt Swiss-Prot enzymes across 4 biological cohorts,
-    harmonizes sequences (canonical AAs, strip initial M), excludes any overlap
-    or >= 30% sequence identity homologs to the PET training set, and saves CSV.
+    """Build a stratified external UniProt Swiss-Prot specificity screening dataset.
+
+    Used in: notebooks/07_external_generalization.ipynb
+
+    Fetches 4 biological cohorts, harmonizes sequences, enforces strict Python EC
+    validation, and excludes overlaps or >= 30% identity homologs to PET training.
+
+    Parameters
+    ----------
+    curated_pet_dataset : pandas.DataFrame
+        Harmonized PET training dataset.
+    pazy_dataset : pandas.DataFrame
+        Full PAZy snapshot used to exclude any known plastic-active overlaps.
+    per_cohort_limit : int, optional
+        Maximum records fetched per UniProt cohort query (default is 500).
+    min_length : int, optional
+        Minimum harmonized sequence length (default is 176).
+    max_length : int, optional
+        Maximum harmonized sequence length (default is 770).
+    output_csv_path : str or Path, optional
+        Destination CSV path for the external screening dataset.
+
+    Returns
+    -------
+    external_df : pandas.DataFrame
+        Filtered external UniProt screening dataset across the 4 cohorts.
     """
     cohorts = {
         "Unseen Microbial Esterases (EC 3.1.1.*)": (
@@ -752,10 +891,26 @@ def build_pazy_non_pet_zeroshot_dataset(
     / "external"
     / "pazy_non_pet_zeroshot.csv",
 ) -> pd.DataFrame:
-    """
-    Extracts held-out PAZy enzymes (reported_on_pet == 0), harmonizes sequences,
-    assigns polymer chemistry categories, computes max sequence identity against
-    the PET training positives via MMseqs2, and saves CSV.
+    """Build the held-out PAZy non-PET dataset for cross-polymer zero-shot testing.
+
+    Used in: notebooks/07_external_generalization.ipynb
+
+    Categorizes enzymes by polymer chemistry and computes max sequence identity
+    to PET training positives via MMseqs2.
+
+    Parameters
+    ----------
+    pazy_dataset : pandas.DataFrame
+        Full normalized PAZy dataset.
+    curated_pet_dataset : pandas.DataFrame
+        Harmonized PET training dataset.
+    output_csv_path : str or Path, optional
+        Destination CSV path for the zero-shot dataset.
+
+    Returns
+    -------
+    zeroshot_df : pandas.DataFrame
+        Harmonized PAZy non-PET enzymes with polymer_category and max_pet_identity.
     """
     non_pet = pazy_dataset[pazy_dataset["reported_on_pet"] == 0].copy()
     non_pet["protein_id"] = "PAZY_" + non_pet["protein_id"].astype(str)

@@ -1,7 +1,3 @@
-# ==============================================================================
-# Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
-# ==============================================================================
-
 from pathlib import Path
 
 import joblib
@@ -11,6 +7,11 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import cross_validate
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.decomposition import PCA
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.svm import SVC
 
 
 def evaluate_homology_models(
@@ -22,15 +23,34 @@ def evaluate_homology_models(
     model_names: list[str] | None = None,
     pca_components: int | float | None = None,
 ) -> pd.DataFrame:
+    """Evaluate classifiers using StratifiedGroupKFold to prevent homology leakage.
+
+    Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
+
+    All scaling and optional PCA are fitted strictly inside each training fold.
+
+    Parameters
+    ----------
+    features : array-like or pandas.DataFrame
+        Input feature or embedding matrix.
+    target : pandas.Series
+        Binary target labels (1 = PETase, 0 = negative control).
+    cluster_groups : pandas.Series
+        Sequence cluster IDs used for group-aware cross-validation.
+    cross_validation_folds : int, optional
+        Number of StratifiedGroupKFold splits (default is 5).
+    random_seed : int, optional
+        Random seed for fold shuffling and models (default is 42).
+    model_names : list of str or None, optional
+        Subset of models to evaluate; if None, evaluates all 3 models.
+    pca_components : int, float, or None, optional
+        Number of PCA components applied inside each fold (default is None).
+
+    Returns
+    -------
+    results_df : pandas.DataFrame
+        Mean evaluation metrics (accuracy, precision, recall, f1_score, roc_auc) per model.
     """
-    Evaluates classifiers using StratifiedGroupKFold to prevent homology leakage.
-    All scaling and optional PCA are fitted strictly inside each training fold via Pipeline.
-    SVM ROC-AUC uses decision scores without an internal calibration split.
-    """
-    from sklearn.decomposition import PCA
-    from sklearn.ensemble import HistGradientBoostingClassifier
-    from sklearn.model_selection import StratifiedGroupKFold
-    from sklearn.svm import SVC
 
     cross_validator = StratifiedGroupKFold(
         n_splits=cross_validation_folds, shuffle=True, random_state=random_seed
@@ -107,8 +127,33 @@ def evaluate_across_identity_thresholds(
     model_names: list[str] | None = None,
     pca_components: int | float | None = None,
 ) -> pd.DataFrame:
-    """
-    Runs StratifiedGroupKFold evaluation across multiple MMseqs2 identity thresholds.
+    """Evaluate models across 70%, 50%, and 30% sequence identity cluster splits.
+
+    Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
+
+    Parameters
+    ----------
+    features : array-like or pandas.DataFrame
+        Input feature or embedding matrix.
+    target : pandas.Series
+        Binary target labels.
+    dataset : pandas.DataFrame
+        Dataset containing cluster_id_<pct> columns.
+    identity_thresholds : tuple of int, optional
+        Sequence identity thresholds to evaluate (default is (70, 50, 30)).
+    cross_validation_folds : int, optional
+        Number of cross-validation folds (default is 5).
+    random_seed : int, optional
+        Random seed (default is 42).
+    model_names : list of str or None, optional
+        Subset of models to evaluate (default is None).
+    pca_components : int, float, or None, optional
+        Optional PCA components inside each fold (default is None).
+
+    Returns
+    -------
+    all_results : pandas.DataFrame
+        Combined evaluation metrics across all thresholds and models.
     """
     all_results = []
     for threshold in identity_thresholds:
@@ -128,9 +173,6 @@ def evaluate_across_identity_thresholds(
     return pd.concat(all_results, ignore_index=True)
 
 
-# ==============================================================================
-# Used in: notebooks/03_features_models.ipynb
-# ==============================================================================
 def compute_projected_feature_importance(
     features_df: pd.DataFrame,
     target: pd.Series,
@@ -139,12 +181,32 @@ def compute_projected_feature_importance(
     cross_validation_folds: int = 5,
     random_seed: int = 42,
 ) -> pd.DataFrame:
+    """Project Logistic Regression weights from PCA space back to original features.
+
+    Used in: notebooks/03_features_models.ipynb
+
+    Computes pca.components_.T @ lr.coef_[0] inside each training fold at 30% identity.
+
+    Parameters
+    ----------
+    features_df : pandas.DataFrame
+        Input manual biological feature matrix.
+    target : pandas.Series
+        Binary target labels.
+    cluster_groups : pandas.Series
+        Cluster IDs (typically cluster_id_30).
+    pca_components : int, optional
+        Number of PCA components (default is 30).
+    cross_validation_folds : int, optional
+        Number of cross-validation folds (default is 5).
+    random_seed : int, optional
+        Random seed (default is 42).
+
+    Returns
+    -------
+    importance_df : pandas.DataFrame
+        Features ranked by absolute projected weight with mean_weight and std_weight.
     """
-    Projects Logistic Regression weights from PCA space back to the original
-    biological features (pca.components_.T @ lr.coef_[0]) inside each training fold.
-    """
-    from sklearn.decomposition import PCA
-    from sklearn.model_selection import StratifiedGroupKFold
 
     cross_validator = StratifiedGroupKFold(
         n_splits=cross_validation_folds, shuffle=True, random_state=random_seed
@@ -152,7 +214,9 @@ def compute_projected_feature_importance(
     feature_names = list(features_df.columns)
     fold_weights = []
 
-    for train_idx, _ in cross_validator.split(features_df, target, groups=cluster_groups):
+    for train_idx, _ in cross_validator.split(
+        features_df, target, groups=cluster_groups
+    ):
         pipeline = make_pipeline(
             StandardScaler(),
             PCA(n_components=pca_components, random_state=random_seed),
@@ -166,21 +230,20 @@ def compute_projected_feature_importance(
         fold_weights.append(projected_weights)
 
     weights_matrix = np.vstack(fold_weights)
-    importance_df = pd.DataFrame(
-        {
-            "feature": feature_names,
-            "mean_weight": weights_matrix.mean(axis=0),
-            "std_weight": weights_matrix.std(axis=0),
-            "abs_mean_weight": np.abs(weights_matrix.mean(axis=0)),
-        }
-    ).sort_values("abs_mean_weight", ascending=False).reset_index(drop=True)
+    importance_df = (
+        pd.DataFrame(
+            {
+                "feature": feature_names,
+                "mean_weight": weights_matrix.mean(axis=0),
+                "std_weight": weights_matrix.std(axis=0),
+                "abs_mean_weight": np.abs(weights_matrix.mean(axis=0)),
+            }
+        )
+        .sort_values("abs_mean_weight", ascending=False)
+        .reset_index(drop=True)
+    )
 
     return importance_df
-
-
-# ==============================================================================
-# Used in: notebooks/05_model_comparison.ipynb
-# ==============================================================================
 
 
 def evaluate_30_percent_stability(
@@ -191,14 +254,30 @@ def evaluate_30_percent_stability(
     cross_validation_folds: int = 5,
     random_seed: int = 42,
 ) -> pd.DataFrame:
+    """Compute per-fold metrics at 30% identity to measure fold-to-fold stability.
+
+    Used in: notebooks/05_model_comparison.ipynb
+
+    Parameters
+    ----------
+    features : array-like or pandas.DataFrame
+        Input feature or embedding matrix.
+    target : pandas.Series
+        Binary target labels.
+    cluster_groups : pandas.Series
+        Cluster IDs at 30% sequence identity.
+    pca_components : int or None, optional
+        Number of PCA components inside each fold (default is None).
+    cross_validation_folds : int, optional
+        Number of cross-validation folds (default is 5).
+    random_seed : int, optional
+        Random seed (default is 42).
+
+    Returns
+    -------
+    stability_df : pandas.DataFrame
+        Summary table with mean, std, min, and max for F1-score and ROC-AUC.
     """
-    Computes mean and standard deviation across 5 StratifiedGroupKFold folds
-    at 30% sequence identity for model selection.
-    """
-    from sklearn.decomposition import PCA
-    from sklearn.ensemble import HistGradientBoostingClassifier
-    from sklearn.model_selection import StratifiedGroupKFold
-    from sklearn.svm import SVC
 
     cross_validator = StratifiedGroupKFold(
         n_splits=cross_validation_folds, shuffle=True, random_state=random_seed
@@ -251,11 +330,6 @@ def evaluate_30_percent_stability(
     return pd.DataFrame(records)
 
 
-# ==============================================================================
-# Used in: notebooks/06_biological_interpretation.ipynb
-# ==============================================================================
-
-
 def collect_out_of_fold_predictions(
     features: np.ndarray | pd.DataFrame,
     target: pd.Series,
@@ -265,14 +339,34 @@ def collect_out_of_fold_predictions(
     cross_validation_folds: int = 5,
     random_seed: int = 42,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Collect out-of-fold predictions and confidence scores for a selected model.
+
+    Used in: notebooks/06_biological_interpretation.ipynb
+
+    Parameters
+    ----------
+    features : array-like or pandas.DataFrame
+        Input feature or embedding matrix.
+    target : pandas.Series
+        Binary target labels.
+    cluster_groups : pandas.Series
+        Cluster IDs for StratifiedGroupKFold.
+    model_type : str
+        Either "logistic_regression" or "svm_rbf".
+    pca_components : int, optional
+        Number of PCA components inside each fold (default is 30).
+    cross_validation_folds : int, optional
+        Number of cross-validation folds (default is 5).
+    random_seed : int, optional
+        Random seed (default is 42).
+
+    Returns
+    -------
+    predictions_df : pandas.DataFrame
+        Out-of-fold fold_id, prediction, and confidence_score aligned to row_index.
+    fold_metrics_df : pandas.DataFrame
+        Per-fold positive counts, F1-score, and ROC-AUC.
     """
-    Collects out-of-fold predictions and per-fold metrics at 30% identity.
-    Uses predict_proba for 'logistic_regression' and decision_function for 'svm_rbf'.
-    """
-    from sklearn.decomposition import PCA
-    from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
-    from sklearn.model_selection import StratifiedGroupKFold
-    from sklearn.svm import SVC
 
     cross_validator = StratifiedGroupKFold(
         n_splits=cross_validation_folds, shuffle=True, random_state=random_seed
@@ -284,12 +378,17 @@ def collect_out_of_fold_predictions(
     fold_rows = []
 
     for fold_index, (train_idx, test_idx) in enumerate(
-        cross_validator.split(feature_values, target_values, groups=cluster_groups), start=1
+        cross_validator.split(feature_values, target_values, groups=cluster_groups),
+        start=1,
     ):
         if model_type == "logistic_regression":
-            estimator = LogisticRegression(max_iter=1000, C=1.0, random_state=random_seed)
+            estimator = LogisticRegression(
+                max_iter=1000, C=1.0, random_state=random_seed
+            )
         elif model_type == "svm_rbf":
-            estimator = SVC(kernel="rbf", C=1.0, gamma="scale", random_state=random_seed)
+            estimator = SVC(
+                kernel="rbf", C=1.0, gamma="scale", random_state=random_seed
+            )
         else:
             raise ValueError(f"Unsupported model_type: {model_type}")
 
@@ -319,7 +418,9 @@ def collect_out_of_fold_predictions(
             }
         )
 
-        for row_idx, pred_label, score in zip(test_idx, predicted_labels, confidence_scores):
+        for row_idx, pred_label, score in zip(
+            test_idx, predicted_labels, confidence_scores
+        ):
             oof_rows.append(
                 {
                     "row_index": int(row_idx),
@@ -329,14 +430,11 @@ def collect_out_of_fold_predictions(
                 }
             )
 
-    predictions_df = pd.DataFrame(oof_rows).sort_values("row_index").set_index("row_index")
+    predictions_df = (
+        pd.DataFrame(oof_rows).sort_values("row_index").set_index("row_index")
+    )
     fold_metrics_df = pd.DataFrame(fold_rows)
     return predictions_df, fold_metrics_df
-
-
-# ==============================================================================
-# Used in: notebooks/05_model_comparison.ipynb, 07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
-# ==============================================================================
 
 
 def fit_final_pet_models(
@@ -347,13 +445,32 @@ def fit_final_pet_models(
     embeddings_pca_components: int = 50,
     random_seed: int = 42,
 ):
+    """Fit the two final selected PET models on 100% of the harmonized dataset.
+
+    Used in: notebooks/05_model_comparison.ipynb, 07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
+
+    Parameters
+    ----------
+    train_features : pandas.DataFrame or numpy.ndarray
+        Manual biological features matrix.
+    train_embeddings : numpy.ndarray
+        Frozen ESM-2 embedding matrix.
+    train_labels : pandas.Series or numpy.ndarray
+        Binary PET degradation labels.
+    features_pca_components : int, optional
+        PCA components for Logistic Regression (default is 30).
+    embeddings_pca_components : int, optional
+        PCA components for RBF SVM (default is 50).
+    random_seed : int, optional
+        Random seed (default is 42).
+
+    Returns
+    -------
+    features_pipeline : sklearn.pipeline.Pipeline
+        Fitted StandardScaler + PCA + LogisticRegression pipeline.
+    embeddings_pipeline : sklearn.pipeline.Pipeline
+        Fitted StandardScaler + PCA + SVC pipeline.
     """
-    Fits the two selected final models on 100% of the harmonized PET dataset:
-    - Manual features: StandardScaler + PCA(30) + LogisticRegression
-    - ESM-2 embeddings: StandardScaler + PCA(50) + SVC(kernel='rbf')
-    """
-    from sklearn.decomposition import PCA
-    from sklearn.svm import SVC
 
     features_pipeline = make_pipeline(
         StandardScaler(),
@@ -376,7 +493,26 @@ def save_final_pet_models(
     embeddings_pipeline,
     models_dir: str | Path = Path("models"),
 ) -> tuple[Path, Path]:
-    """Saves the two fitted final PET pipelines to disk using joblib."""
+    """Save the two fitted final PET pipelines to disk using joblib.
+
+    Used in: notebooks/05_model_comparison.ipynb, 07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
+
+    Parameters
+    ----------
+    features_pipeline : sklearn.pipeline.Pipeline
+        Fitted manual-features Logistic Regression pipeline.
+    embeddings_pipeline : sklearn.pipeline.Pipeline
+        Fitted ESM-2 RBF SVM pipeline.
+    models_dir : str or Path, optional
+        Directory where .joblib files are saved (default is "models").
+
+    Returns
+    -------
+    features_path : Path
+        Path to the saved features pipeline.
+    embeddings_path : Path
+        Path to the saved embeddings pipeline.
+    """
     output_dir = Path(models_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     features_path = output_dir / "pet_features_lr.joblib"
@@ -389,7 +525,22 @@ def save_final_pet_models(
 def load_final_pet_models(
     models_dir: str | Path = Path("models"),
 ):
-    """Loads the two pre-trained final PET pipelines from disk."""
+    """Load the two pre-trained final PET pipelines from disk.
+
+    Used in: notebooks/05_model_comparison.ipynb, 07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
+
+    Parameters
+    ----------
+    models_dir : str or Path, optional
+        Directory containing pet_features_lr.joblib and pet_embeddings_svm.joblib.
+
+    Returns
+    -------
+    features_pipeline : sklearn.pipeline.Pipeline
+        Pre-trained manual-features Logistic Regression pipeline.
+    embeddings_pipeline : sklearn.pipeline.Pipeline
+        Pre-trained ESM-2 RBF SVM pipeline.
+    """
     input_dir = Path(models_dir)
     features_pipeline = joblib.load(input_dir / "pet_features_lr.joblib")
     embeddings_pipeline = joblib.load(input_dir / "pet_embeddings_svm.joblib")
@@ -403,14 +554,33 @@ def score_external_dataset(
     features_pipeline,
     embeddings_pipeline,
 ) -> pd.DataFrame:
-    """
-    Scores an external dataset with both fitted PET models, adding binary
-    predictions and continuous confidence scores (predict_proba for LR,
-    decision_function for RBF SVM).
+    """Score an external dataset with both pre-trained PET pipelines.
+
+    Used in: notebooks/05_model_comparison.ipynb, 07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
+
+    Parameters
+    ----------
+    external_dataset : pandas.DataFrame
+        Metadata DataFrame for the external sequences.
+    external_features : pandas.DataFrame or numpy.ndarray
+        Manual biological features for the external sequences.
+    external_embeddings : numpy.ndarray
+        Frozen ESM-2 embeddings for the external sequences.
+    features_pipeline : sklearn.pipeline.Pipeline
+        Pre-trained manual-features pipeline.
+    embeddings_pipeline : sklearn.pipeline.Pipeline
+        Pre-trained ESM-2 embeddings pipeline.
+
+    Returns
+    -------
+    scored : pandas.DataFrame
+        Copy of external_dataset with predictions and confidence scores for both models.
     """
     scored = external_dataset.copy()
     scored["features_pred"] = features_pipeline.predict(external_features)
     scored["features_score"] = features_pipeline.predict_proba(external_features)[:, 1]
     scored["embeddings_pred"] = embeddings_pipeline.predict(external_embeddings)
-    scored["embeddings_score"] = embeddings_pipeline.decision_function(external_embeddings)
+    scored["embeddings_score"] = embeddings_pipeline.decision_function(
+        external_embeddings
+    )
     return scored

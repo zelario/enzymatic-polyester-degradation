@@ -1,15 +1,22 @@
-# ==============================================================================
-# Used in: notebooks/00_scope_exploration.ipynb
-# ==============================================================================
-
 import pandas as pd
 
 STANDARD_AMINO_ACIDS = list("ACDEFGHIKLMNPQRSTVWY")
 
 
 def calculate_amino_acid_composition(sequence: str) -> dict:
-    """
-    Calculates the relative frequency of each of the 20 standard amino acids in a sequence.
+    """Calculate relative frequencies of the 20 standard amino acids for a sequence.
+
+    Used in: notebooks/00_scope_exploration.ipynb
+
+    Parameters
+    ----------
+    sequence : str
+        Amino acid sequence string.
+
+    Returns
+    -------
+    composition : dict of str to float
+        Mapping from composition_<AA> to relative frequency in [0, 1].
     """
     clean_sequence = sequence.upper()
     total_length = len(clean_sequence)
@@ -31,8 +38,21 @@ def calculate_amino_acid_composition(sequence: str) -> dict:
 def extract_sequence_features(
     dataset: pd.DataFrame, sequence_column: str = "sequence"
 ) -> pd.DataFrame:
-    """
-    Extracts sequence length and 20-dimensional amino acid composition features from a dataset.
+    """Build the baseline sequence-length and amino acid composition feature matrix.
+
+    Used in: notebooks/00_scope_exploration.ipynb
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        DataFrame containing protein sequences.
+    sequence_column : str, optional
+        Column name containing amino acid sequences (default is "sequence").
+
+    Returns
+    -------
+    features_df : pandas.DataFrame
+        Numeric feature matrix (sequence_length + 20 AAC columns).
     """
     composition_records = [
         calculate_amino_acid_composition(seq) for seq in dataset[sequence_column]
@@ -43,14 +63,9 @@ def extract_sequence_features(
     return features_dataframe
 
 
-# ==============================================================================
-# Used in: notebooks/03_features_models.ipynb
-# ==============================================================================
-
 import math
 
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
-
 
 REDUCED_AMINO_ACID_GROUPS = {
     "hydrophobic": "AILMV",
@@ -63,7 +78,20 @@ REDUCED_AMINO_ACID_GROUPS = {
 
 
 def calculate_global_properties(sequence: str) -> dict:
-    """Calculate composition-based proxies, not measured stability or structure."""
+    """Compute global physicochemical and secondary-structure propensity descriptors.
+
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    sequence : str
+        Amino acid sequence string.
+
+    Returns
+    -------
+    properties : dict of str to float
+        Dictionary of 12 global sequence descriptors (GRAVY, aromaticity, pI, etc.).
+    """
     protein_analysis = ProteinAnalysis(sequence)
     helix_fraction, turn_fraction, sheet_fraction = (
         protein_analysis.secondary_structure_fraction()
@@ -90,16 +118,25 @@ def calculate_global_properties(sequence: str) -> dict:
 
 
 def calculate_regional_composition(sequence: str) -> dict:
-    """Use nonoverlapping terminal regions of up to 60 residues and the remaining core.
+    """Compute amino acid composition separately for N-terminal, core, and C-terminal regions.
 
-    For short sequences, each terminus uses floor(length / 3) residues.
-    Empty regions have zero composition.
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    sequence : str
+        Amino acid sequence string.
+
+    Returns
+    -------
+    regional_features : dict of str to float
+        Dictionary of 60 regional amino acid composition features.
     """
     terminal_length = min(60, len(sequence) // 3)
     regions = {
         "n_terminal": sequence[:terminal_length],
-        "core": sequence[terminal_length:len(sequence) - terminal_length],
-        "c_terminal": sequence[len(sequence) - terminal_length:],
+        "core": sequence[terminal_length : len(sequence) - terminal_length],
+        "c_terminal": sequence[len(sequence) - terminal_length :],
     }
     return {
         f"{region_name}_{feature_name}": feature_value
@@ -111,10 +148,19 @@ def calculate_regional_composition(sequence: str) -> dict:
 
 
 def calculate_cysteine_features(sequence: str) -> dict:
-    """Describe cysteine patterns without inferring actual disulfide bonds.
+    """Compute cysteine count, parity, regional enrichment, and spacing descriptors.
 
-    Positions are one-based fractions of sequence length. Spacing is the
-    index difference between the final two cysteines, or zero if absent.
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    sequence : str
+        Amino acid sequence string.
+
+    Returns
+    -------
+    cysteine_features : dict of str to float
+        Dictionary of 7 cysteine-pattern features.
     """
     cysteine_positions = [
         position for position, residue in enumerate(sequence) if residue == "C"
@@ -137,11 +183,19 @@ def calculate_cysteine_features(sequence: str) -> dict:
 
 
 def calculate_motif_window_features(sequence: str) -> dict:
-    """Average all GxSxG candidate windows, including overlapping matches.
+    """Summarize candidate GxSxG lipase/esterase motif occurrences and local windows.
 
-    Windows extend 10 residues on each side of each candidate serine and
-    are clipped at sequence boundaries. No candidate is asserted catalytic.
-    Absent motifs produce zeros; motif_candidate_count identifies absence.
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    sequence : str
+        Amino acid sequence string.
+
+    Returns
+    -------
+    motif_features : dict of str to float
+        Dictionary of 6 motif-window descriptors.
     """
     serine_positions = [
         start + 2
@@ -154,11 +208,12 @@ def calculate_motif_window_features(sequence: str) -> dict:
     ]
     candidate_records = []
     for serine_position in serine_positions:
-        window = sequence[max(0, serine_position - 10):serine_position + 11]
+        window = sequence[max(0, serine_position - 10) : serine_position + 11]
         protein_analysis = ProteinAnalysis(window)
         candidate_records.append(
             {
-                "motif_mean_serine_relative_position": (serine_position + 1) / len(sequence),
+                "motif_mean_serine_relative_position": (serine_position + 1)
+                / len(sequence),
                 "motif_mean_c_terminal_distance": len(sequence) - serine_position - 1,
                 "motif_mean_window_aromaticity": protein_analysis.aromaticity(),
                 "motif_mean_window_aromatic_with_histidine_fraction": (
@@ -178,7 +233,8 @@ def calculate_motif_window_features(sequence: str) -> dict:
     features = {"motif_candidate_count": len(candidate_records)}
     for feature_name in feature_names:
         features[feature_name] = (
-            sum(record[feature_name] for record in candidate_records) / len(candidate_records)
+            sum(record[feature_name] for record in candidate_records)
+            / len(candidate_records)
             if candidate_records
             else 0.0
         )
@@ -186,11 +242,19 @@ def calculate_motif_window_features(sequence: str) -> dict:
 
 
 def calculate_reduced_dipeptide_composition(sequence: str) -> dict:
-    """Count 36 directed adjacent pairs over six explicit biochemical groups.
+    """Compute directed dipeptide frequencies over 6 biochemical residue groups.
 
-    Groups form a complete partition of the 20 standard residues. This is
-    a compact grouping chosen for this analysis, not a canonical CTD scale.
-    Sequences shorter than two residues have zero pair frequencies.
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    sequence : str
+        Amino acid sequence string.
+
+    Returns
+    -------
+    dipeptide_features : dict of str to float
+        Dictionary of 36 reduced-alphabet dipeptide frequencies.
     """
     residue_groups = {
         residue: group_name
@@ -212,18 +276,28 @@ def calculate_reduced_dipeptide_composition(sequence: str) -> dict:
 
 
 def calculate_biological_features(sequence: str) -> dict:
-    """Return finite manual features for a nonempty standard protein sequence.
+    """Combine all 142 biological sequence descriptors for a single protein sequence.
 
-    Lowercase input is normalized. Empty, missing, ambiguous, or nonstandard
-    input is rejected rather than silently deleting residues or imputing values.
-    Component functions expect the validated uppercase sequence used here.
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    sequence : str
+        Amino acid sequence string.
+
+    Returns
+    -------
+    biological_features : dict of str to float
+        Dictionary containing all 142 sequence-derived features.
     """
     if not isinstance(sequence, str) or not sequence:
         raise ValueError("Sequence must be a nonempty string of standard amino acids.")
     sequence = sequence.upper()
     invalid_residues = set(sequence) - set(STANDARD_AMINO_ACIDS)
     if invalid_residues:
-        raise ValueError(f"Sequence contains nonstandard residues: {sorted(invalid_residues)}")
+        raise ValueError(
+            f"Sequence contains nonstandard residues: {sorted(invalid_residues)}"
+        )
 
     features = {"sequence_length": len(sequence)}
     features.update(calculate_amino_acid_composition(sequence))
@@ -240,7 +314,22 @@ def calculate_biological_features(sequence: str) -> dict:
 def extract_biological_features(
     dataset: pd.DataFrame, sequence_column: str = "sequence"
 ) -> pd.DataFrame:
-    """Extract manual features without changing row order, index, or input data."""
+    """Extract the 142-feature biological matrix for all sequences in a DataFrame.
+
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        DataFrame containing protein sequences.
+    sequence_column : str, optional
+        Column name containing amino acid sequences (default is "sequence").
+
+    Returns
+    -------
+    features_df : pandas.DataFrame
+        Numeric feature matrix with 142 biological feature columns.
+    """
     feature_records = [
         calculate_biological_features(sequence) for sequence in dataset[sequence_column]
     ]

@@ -1,7 +1,3 @@
-# ==============================================================================
-# Used in: notebooks/02_homology_clustering.ipynb
-# ==============================================================================
-
 from collections import Counter
 from pathlib import Path
 import shutil
@@ -13,7 +9,15 @@ from sklearn.preprocessing import normalize
 
 
 def _find_mmseqs_executable() -> str | None:
-    """Finds the MMseqs2 executable in PATH or the local Windows install folder."""
+    """Locate the MMseqs2 executable in PATH or local installation directories.
+
+    Used in: notebooks/02_homology_clustering.ipynb
+
+    Returns
+    -------
+    executable_path : str or None
+        Full path to the MMseqs2 binary if found, otherwise None.
+    """
     local_windows_exe = (
         Path.home() / ".local" / "mmseqs" / "mmseqs" / "bin" / "mmseqs.exe"
     )
@@ -33,9 +37,25 @@ def run_mmseqs2_clustering(
     min_sequence_identity: float = 0.3,
     coverage: float = 0.8,
 ) -> pd.Series:
-    """
-    Runs MMseqs2 clustering (createdb -> cluster -> createtsv) on a FASTA file
-    and returns a Series mapping each protein_id to an integer cluster_id.
+    """Run MMseqs2 sequence clustering at a given identity threshold.
+
+    Used in: notebooks/02_homology_clustering.ipynb
+
+    Parameters
+    ----------
+    input_fasta_path : str or Path
+        Path to the input FASTA file containing protein sequences.
+    output_directory : str or Path
+        Directory where MMseqs2 databases and cluster TSV files are written.
+    min_sequence_identity : float, optional
+        Minimum sequence identity threshold in [0, 1] (default is 0.70).
+    coverage : float, optional
+        Minimum alignment coverage threshold in [0, 1] (default is 0.80).
+
+    Returns
+    -------
+    cluster_mapping : dict of str to int
+        Mapping from protein_id to integer cluster ID.
     """
     mmseqs_executable = _find_mmseqs_executable()
     if mmseqs_executable is None:
@@ -116,9 +136,29 @@ def cluster_sequences_by_kmers(
     id_column: str = "protein_id",
     sequence_column: str = "sequence",
 ) -> pd.Series:
-    """
-    Pure-Python sequence clustering using normalized k-mer cosine distance and
-    agglomerative clustering. Used locally when MMseqs2 is unavailable.
+    """Cluster protein sequences using normalized k-mer cosine distance.
+
+    Used in: notebooks/02_homology_clustering.ipynb
+
+    Fallback clustering method used locally when MMseqs2 is unavailable.
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        DataFrame containing protein IDs and amino acid sequences.
+    min_sequence_similarity : float, optional
+        Minimum cosine similarity threshold for merging clusters (default is 0.70).
+    kmer_size : int, optional
+        Length of amino acid k-mers (default is 3).
+    id_column : str, optional
+        Column name for protein identifiers (default is "protein_id").
+    sequence_column : str, optional
+        Column name for amino acid sequences (default is "sequence").
+
+    Returns
+    -------
+    cluster_mapping : dict of str to int
+        Mapping from protein_id to integer cluster ID.
     """
     kmer_profiles = [
         Counter(
@@ -151,9 +191,33 @@ def cluster_dataset_by_identity(
     coverage: float = 0.8,
     id_column: str = "protein_id",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Clusters sequences across multiple similarity thresholds.
-    Uses MMseqs2 if available in PATH, otherwise falls back to k-mer clustering.
+    """Assign homology cluster IDs across multiple sequence identity thresholds.
+
+    Used in: notebooks/02_homology_clustering.ipynb
+
+    Uses MMseqs2 if available, otherwise falls back to k-mer cosine clustering.
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        Curated protein dataset containing protein_id and sequence columns.
+    input_fasta_path : str or Path
+        Path to the exported FASTA file for MMseqs2 clustering.
+    output_directory : str or Path
+        Directory for intermediate clustering outputs.
+    identity_thresholds : tuple of float, optional
+        Sequence identity thresholds to evaluate (default is (0.70, 0.50, 0.30)).
+    coverage : float, optional
+        Minimum alignment coverage for MMseqs2 (default is 0.80).
+    id_column : str, optional
+        Column name for protein identifiers (default is "protein_id").
+
+    Returns
+    -------
+    clustered_dataset : pandas.DataFrame
+        Copy of dataset with added cluster_id_<pct> columns.
+    summary_df : pandas.DataFrame
+        Summary statistics (cluster counts, sizes, singletons) per threshold.
     """
     if identity_thresholds is None:
         identity_thresholds = [0.70, 0.50, 0.30]

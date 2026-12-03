@@ -1,16 +1,21 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
-
-
-# ==============================================================================
-# Used in: notebooks/01_data_curation.ipynb
-# ==============================================================================
+from collections import Counter
+from sklearn.feature_extraction import DictVectorizer
+from sklearn.manifold import TSNE
+from sklearn.preprocessing import normalize
 
 
 def plot_curated_dataset_balance(curated_dataset: pd.DataFrame):
-    """
-    Plots class balance and sequence length distributions by class for the curated PET dataset.
+    """Plot class balance and sequence length distributions of the curated dataset.
+
+    Used in: notebooks/01_data_curation.ipynb
+
+    Parameters
+    ----------
+    curated_dataset : pandas.DataFrame
+        Curated dataset containing pet_degradation_label and sequence_length columns.
     """
     figure, axes = plt.subplots(1, 2, figsize=(14, 5))
 
@@ -32,7 +37,10 @@ def plot_curated_dataset_balance(curated_dataset: pd.DataFrame):
         bins=30,
         kde=True,
         ax=axes[1],
-        palette={"PET Positive (PAZy)": "#2b5c8f", "Negative Control (UniProt EC 3.1.1.*)": "#8d99ae"},
+        palette={
+            "PET Positive (PAZy)": "#2b5c8f",
+            "Negative Control (UniProt EC 3.1.1.*)": "#8d99ae",
+        },
     )
     axes[1].set_title("Sequence Length Distribution by Class", fontweight="bold")
     axes[1].set_xlabel("Sequence Length (Amino Acids)")
@@ -42,22 +50,30 @@ def plot_curated_dataset_balance(curated_dataset: pd.DataFrame):
     plt.show()
 
 
-# ==============================================================================
-# Used in: notebooks/02_homology_clustering.ipynb
-# ==============================================================================
-
-
 def plot_cluster_size_distributions(
     dataset: pd.DataFrame,
     identity_thresholds: list[float] | None = None,
 ):
-    """
-    Plots the distribution of sequence cluster sizes across multiple identity thresholds.
+    """Plot cluster size distributions across homology identity thresholds.
+
+    Used in: notebooks/02_homology_clustering.ipynb
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        Clustered dataset with cluster_id_<pct> columns.
+    identity_thresholds : tuple of int, optional
+        Sequence identity thresholds to plot (default is (70, 50, 30)).
     """
     if identity_thresholds is None:
         identity_thresholds = [0.70, 0.50, 0.30]
 
-    figure, axes = plt.subplots(1, len(identity_thresholds), figsize=(5 * len(identity_thresholds), 4), sharey=True)
+    figure, axes = plt.subplots(
+        1,
+        len(identity_thresholds),
+        figsize=(5 * len(identity_thresholds), 4),
+        sharey=True,
+    )
     if len(identity_thresholds) == 1:
         axes = [axes]
 
@@ -65,7 +81,9 @@ def plot_cluster_size_distributions(
         identity_percent = int(threshold * 100)
         cluster_sizes = dataset[f"cluster_id_{identity_percent}"].value_counts()
         sns.histplot(cluster_sizes, bins=25, ax=axis, color="#2b5c8f")
-        axis.set_title(f"Cluster Sizes ({identity_percent}% Identity)", fontweight="bold")
+        axis.set_title(
+            f"Cluster Sizes ({identity_percent}% Identity)", fontweight="bold"
+        )
         axis.set_xlabel("Sequences per Cluster")
         axis.set_ylabel("Number of Clusters")
 
@@ -78,9 +96,18 @@ def plot_top_clusters_composition(
     identity_thresholds: list[float] | None = None,
     top_n: int = 10,
 ):
-    """
-    Plots stacked bar charts of the largest clusters (PET positives vs negatives)
-    across sequence identity thresholds.
+    """Plot stacked bar charts of positives vs. negatives in the largest clusters.
+
+    Used in: notebooks/02_homology_clustering.ipynb
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        Clustered dataset with pet_degradation_label and cluster_id_<pct> columns.
+    identity_thresholds : tuple of int, optional
+        Sequence identity thresholds to plot (default is (70, 50, 30)).
+    top_n : int, optional
+        Number of largest clusters to display per threshold (default is 10).
     """
     if identity_thresholds is None:
         identity_thresholds = [0.70, 0.50, 0.30]
@@ -115,7 +142,9 @@ def plot_top_clusters_composition(
             label="Negative Control",
             color="#e07a5f",
         )
-        axis.set_title(f"Top {top_n} Clusters ({identity_percent}% Identity)", fontweight="bold")
+        axis.set_title(
+            f"Top {top_n} Clusters ({identity_percent}% Identity)", fontweight="bold"
+        )
         axis.set_xlabel("Cluster Rank")
         axis.set_xticks(list(positions))
         axis.set_xticklabels([str(i + 1) for i in positions])
@@ -132,14 +161,21 @@ def plot_clusters_2d(
     top_n_clusters: int = 5,
     random_seed: int = 42,
 ):
+    """Project sequences into 2D using amino acid composition PCA colored by cluster.
+
+    Used in: notebooks/02_homology_clustering.ipynb
+
+    Parameters
+    ----------
+    dataset : pandas.DataFrame
+        Clustered dataset containing sequence and cluster columns.
+    cluster_column : str, optional
+        Cluster column used for coloring (default is "cluster_id_30").
+    top_n_clusters : int, optional
+        Number of top clusters to highlight individually (default is 6).
+    random_seed : int, optional
+        Random seed for PCA (default is 42).
     """
-    Projects enzyme sequences into 2D using t-SNE on normalized 3-mer frequencies,
-    coloring the largest MMseqs2 clusters and distinguishing PET positives vs. negatives.
-    """
-    from collections import Counter
-    from sklearn.feature_extraction import DictVectorizer
-    from sklearn.manifold import TSNE
-    from sklearn.preprocessing import normalize
 
     kmer_profiles = [
         Counter(seq[i : i + 3] for i in range(max(len(seq) - 2, 0)))
@@ -193,22 +229,25 @@ def plot_clusters_2d(
     plt.show()
 
 
-# ==============================================================================
-# Used in: notebooks/03_features_models.ipynb
-# ==============================================================================
 def plot_top_feature_importances(
     importance_dataframe: pd.DataFrame,
     top_n: int = 15,
 ):
-    """
-    Plots the top N original biological features ranked by absolute projected
-    Logistic Regression weight, colored by direction (PET-positive vs. negative).
+    """Plot the top N biological features ranked by absolute projected LR weight.
+
+    Used in: notebooks/03_features_models.ipynb
+
+    Parameters
+    ----------
+    importance_dataframe : pandas.DataFrame
+        Output from compute_projected_feature_importance.
+    top_n : int, optional
+        Number of top features to display (default is 15).
     """
     sns.set_theme(style="whitegrid", context="notebook")
     top_features = importance_dataframe.head(top_n).iloc[::-1].copy()
     colors = [
-        "#2a9d8f" if weight > 0 else "#e07a5f"
-        for weight in top_features["mean_weight"]
+        "#2a9d8f" if weight > 0 else "#e07a5f" for weight in top_features["mean_weight"]
     ]
 
     figure, axis = plt.subplots(figsize=(9, 6))
@@ -219,15 +258,12 @@ def plot_top_feature_importances(
         fontweight="bold",
         pad=12,
     )
-    axis.set_xlabel("Mean Projected Weight (+ favors PET Positive, - favors Negative Control)")
+    axis.set_xlabel(
+        "Mean Projected Weight (+ favors PET Positive, - favors Negative Control)"
+    )
     axis.set_ylabel("Feature")
     plt.tight_layout()
     plt.show()
-
-
-# ==============================================================================
-# Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
-# ==============================================================================
 
 
 def plot_metric_decay(
@@ -235,9 +271,18 @@ def plot_metric_decay(
     metric: str = "f1_score",
     title: str = "F1-Score Across Homology Splits",
 ):
-    """
-    Plots a single large generalization curve for a chosen metric across
-    70% -> 50% -> 30% sequence identity thresholds.
+    """Plot model performance curves across 70% -> 50% -> 30% sequence identity splits.
+
+    Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
+
+    Parameters
+    ----------
+    results_dataframe : pandas.DataFrame
+        Combined evaluation table with identity_threshold, model, and metric columns.
+    metric : str, optional
+        Metric column to plot on the y-axis (default is "f1_score").
+    title : str, optional
+        Plot title.
     """
     sns.set_theme(style="whitegrid", context="notebook")
     palette = {
@@ -275,14 +320,21 @@ def plot_strict_threshold_heatmap(
     results_dataframe: pd.DataFrame,
     threshold: str = "30%",
 ):
-    """
-    Plots a standalone heatmap of all 5 metrics at a given identity threshold.
+    """Plot a heatmap of all evaluation metrics at a specific identity threshold.
+
+    Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
+
+    Parameters
+    ----------
+    results_dataframe : pandas.DataFrame
+        Combined evaluation table across identity thresholds.
+    threshold : str, optional
+        Identity threshold label to filter (default is "30%").
     """
     sns.set_theme(style="white", context="notebook")
-    subset = (
-        results_dataframe[results_dataframe["identity_threshold"] == threshold]
-        .set_index("model")[["accuracy", "precision", "recall", "f1_score", "roc_auc"]]
-    )
+    subset = results_dataframe[
+        results_dataframe["identity_threshold"] == threshold
+    ].set_index("model")[["accuracy", "precision", "recall", "f1_score", "roc_auc"]]
     subset.columns = ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC"]
 
     figure, axis = plt.subplots(figsize=(10, 5))
@@ -305,23 +357,31 @@ def plot_strict_threshold_heatmap(
     plt.show()
 
 
-# ==============================================================================
-# Used in: notebooks/05_model_comparison.ipynb
-# ==============================================================================
-
-
 def plot_representation_comparison(
     comparison_dataframe: pd.DataFrame,
     metric: str = "f1_score",
     threshold: str = "30%",
     title: str = "Features vs. Embeddings (30% Identity)",
 ):
-    """
-    Plots a standalone grouped bar chart comparing representations across models
-    at a given homology identity threshold.
+    """Plot a grouped bar chart comparing manual features vs. ESM-2 embeddings.
+
+    Used in: notebooks/05_model_comparison.ipynb
+
+    Parameters
+    ----------
+    comparison_dataframe : pandas.DataFrame
+        Combined table containing representation, model, and metric columns.
+    metric : str, optional
+        Metric column to plot (default is "f1_score").
+    threshold : str, optional
+        Identity threshold label to display (default is "30%").
+    title : str, optional
+        Plot title.
     """
     sns.set_theme(style="whitegrid", context="notebook")
-    subset = comparison_dataframe[comparison_dataframe["identity_threshold"] == threshold]
+    subset = comparison_dataframe[
+        comparison_dataframe["identity_threshold"] == threshold
+    ]
 
     figure, axis = plt.subplots(figsize=(9, 5))
     bar_plot = sns.barplot(
@@ -344,20 +404,26 @@ def plot_representation_comparison(
     plt.show()
 
 
-# ==============================================================================
-# Used in: notebooks/07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
-# ==============================================================================
-
-
 def plot_external_rates_by_group(
     summary_dataframe: pd.DataFrame,
     group_column: str,
     rate_label: str,
     title: str,
 ):
-    """
-    Plots a grouped bar chart comparing Manual Features (LR) vs. ESM-2 (SVM)
-    positive prediction rates (FPR or Zero-Shot Recall) across biological groups.
+    """Plot positive prediction rates (FPR or zero-shot rate) across external groups.
+
+    Used in: notebooks/07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
+
+    Parameters
+    ----------
+    summary_dataframe : pandas.DataFrame
+        Aggregated table with group_column, features_rate, and embeddings_rate.
+    group_column : str
+        Column name for biological cohorts or polymer categories.
+    rate_label : str
+        Y-axis label (e.g., "False Positive Rate (%)").
+    title : str
+        Plot title.
     """
     sns.set_theme(style="whitegrid", context="notebook")
     melted = summary_dataframe.melt(
@@ -383,7 +449,9 @@ def plot_external_rates_by_group(
         ax=axis,
     )
     for container in bar_plot.containers:
-        axis.bar_label(container, fmt="%.1f%%", padding=3, fontsize=9, fontweight="bold")
+        axis.bar_label(
+            container, fmt="%.1f%%", padding=3, fontsize=9, fontweight="bold"
+        )
 
     axis.set_ylim(0, min(115, max(20, melted["rate"].max() * 1.25)))
     axis.set_title(title, fontweight="bold", pad=12)
