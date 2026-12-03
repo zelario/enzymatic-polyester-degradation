@@ -26,7 +26,7 @@ def plot_curated_dataset_balance(curated_dataset: pd.DataFrame):
     class_counts.plot(kind="bar", ax=axes[0], color=["#2b5c8f", "#8d99ae"])
     axes[0].set_title("Curated Dataset Class Balance", fontweight="bold")
     axes[0].set_ylabel("Enzyme Count")
-    axes[0].tick_params(axis="x", rotation=10)
+    axes[0].tick_params(axis="x", rotation=0)
 
     plot_frame = curated_dataset.copy()
     plot_frame["Class"] = label_names
@@ -161,7 +161,7 @@ def plot_clusters_2d(
     top_n_clusters: int = 5,
     random_seed: int = 42,
 ):
-    """Project sequences into 2D using amino acid composition PCA colored by cluster.
+    """Project sequences into 2D using normalized 3-mer t-SNE colored by cluster.
 
     Used in: notebooks/02_homology_clustering.ipynb
 
@@ -172,9 +172,9 @@ def plot_clusters_2d(
     cluster_column : str, optional
         Cluster column used for coloring (default is "cluster_id_30").
     top_n_clusters : int, optional
-        Number of top clusters to highlight individually (default is 6).
+        Number of top clusters to highlight individually (default is 5).
     random_seed : int, optional
-        Random seed for PCA (default is 42).
+        Random seed for t-SNE (default is 42).
     """
 
     kmer_profiles = [
@@ -457,7 +457,12 @@ def plot_external_rates_by_group(
     axis.set_title(title, fontweight="bold", pad=12)
     axis.set_xlabel("")
     axis.set_ylabel(rate_label)
-    axis.tick_params(axis="x", rotation=15)
+    axis.tick_params(axis="x", rotation=0)
+    wrapped_labels = [
+        label.get_text().replace(" (", "\n(").replace(" / ", " /\n")
+        for label in axis.get_xticklabels()
+    ]
+    axis.set_xticklabels(wrapped_labels)
     axis.legend(title="Model", frameon=True, loc="upper right")
     plt.tight_layout()
     plt.show()

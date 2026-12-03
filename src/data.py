@@ -30,18 +30,22 @@ def download_pazy_dataset(destination_path: str = RAW_PAZY_PATH) -> str:
     Parameters
     ----------
     destination_path : str, optional
-        Local path where the raw PAZy CSV will be saved.
+        Local path where the raw PAZy JSON will be saved.
 
     Returns
     -------
     destination_path : str
-        Path to the downloaded or existing PAZy CSV file.
+        Path to the downloaded or existing PAZy JSON file.
     """
     if os.path.exists(destination_path):
         return destination_path
 
     os.makedirs(os.path.dirname(destination_path), exist_ok=True)
-    urllib.request.urlretrieve(PAZY_API_URL, destination_path)
+    request = urllib.request.Request(PAZY_API_URL, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request) as response:
+        data_bytes = response.read()
+    with open(destination_path, "wb") as output_file:
+        output_file.write(data_bytes)
     return destination_path
 
 
@@ -53,7 +57,7 @@ def load_pazy_dataset(file_path: str = RAW_PAZY_PATH) -> pd.DataFrame:
     Parameters
     ----------
     file_path : str, optional
-        Path to the raw PAZy CSV file.
+        Path to the raw PAZy JSON file.
 
     Returns
     -------

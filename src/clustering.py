@@ -48,14 +48,14 @@ def run_mmseqs2_clustering(
     output_directory : str or Path
         Directory where MMseqs2 databases and cluster TSV files are written.
     min_sequence_identity : float, optional
-        Minimum sequence identity threshold in [0, 1] (default is 0.70).
+        Minimum sequence identity threshold in [0, 1] (default is 0.3).
     coverage : float, optional
-        Minimum alignment coverage threshold in [0, 1] (default is 0.80).
+        Minimum alignment coverage threshold in [0, 1] (default is 0.8).
 
     Returns
     -------
-    cluster_mapping : dict of str to int
-        Mapping from protein_id to integer cluster ID.
+    cluster_series : pandas.Series
+        Series indexed by member_id mapping to integer cluster_id.
     """
     mmseqs_executable = _find_mmseqs_executable()
     if mmseqs_executable is None:
@@ -147,7 +147,7 @@ def cluster_sequences_by_kmers(
     dataset : pandas.DataFrame
         DataFrame containing protein IDs and amino acid sequences.
     min_sequence_similarity : float, optional
-        Minimum cosine similarity threshold for merging clusters (default is 0.70).
+        Minimum cosine similarity threshold for merging clusters (default is 0.3).
     kmer_size : int, optional
         Length of amino acid k-mers (default is 3).
     id_column : str, optional
@@ -157,8 +157,8 @@ def cluster_sequences_by_kmers(
 
     Returns
     -------
-    cluster_mapping : dict of str to int
-        Mapping from protein_id to integer cluster ID.
+    cluster_series : pandas.Series
+        Series indexed by protein_id mapping to integer cluster_id.
     """
     kmer_profiles = [
         Counter(

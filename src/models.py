@@ -266,8 +266,8 @@ def evaluate_30_percent_stability(
         Binary target labels.
     cluster_groups : pandas.Series
         Cluster IDs at 30% sequence identity.
-    pca_components : int or None, optional
-        Number of PCA components inside each fold (default is None).
+    pca_components : int
+        Number of PCA components applied inside each fold.
     cross_validation_folds : int, optional
         Number of cross-validation folds (default is 5).
     random_seed : int, optional
@@ -276,7 +276,7 @@ def evaluate_30_percent_stability(
     Returns
     -------
     stability_df : pandas.DataFrame
-        Summary table with mean, std, min, and max for F1-score and ROC-AUC.
+        Summary table with f1_mean, f1_std, roc_auc_mean, roc_auc_std, and accuracy_mean.
     """
 
     cross_validator = StratifiedGroupKFold(
