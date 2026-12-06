@@ -7,9 +7,11 @@ Cada ponto abaixo precisa de uma **pesquisa real** e de um **veredicto claro** (
 ## 1. Limiares de Homologia (MMseqs2)
 
 * O limiar mais baixo de **30% de identidade** chega para garantir que estamos a testar famílias realmente distintas, ou devemos testar algum limiar diferente (ex: 25% ou 40%)?
-  * **Estado:** *Em aberto (em investigação).*
+  * **Veredicto:** **Sim, 30% de identidade é o limiar mais adequado** (não é necessário baixar para 25% nem substituir por 40%).
+  * **Justificação:** Em bioinformática estrutural, a faixa dos ~20–35% corresponde à *twilight zone* de homologia de sequência [Rost, 1999], onde a identidade de sequência deixa de garantir conservação estrutural/funcional direta. Separar treino e teste a **30%** já obriga os modelos a generalizar para famílias remotas. Testar 40% seria menos rigoroso (e já temos 70% e 50% para a curva de degradação); baixar para 25% num dataset de 634 sequências colapsaria ainda mais os clusters em componentes gigantes, agravando o desequilíbrio entre *folds* sem ganho metodológico.
 * O que está exatamente dentro do maior cluster aos 30% (~158 enzimas)? É biologicamente aceitável mantê-lo inteiro ou faz sentido analisar que subfamílias estão lá dentro?
-  * **Estado:** *Em aberto (em investigação).*
+  * **Veredicto:** **Manter o cluster inteiro na validação (nunca partir), mas reportar explicitamente a sua composição e o impacto nos *folds*.**
+  * **Justificação:** No dataset final (`cluster_id_30 == 69`), este cluster agrega **157 sequências, todas positivas para PET** (49,5% dos positivos), correspondendo ao grande clado canónico de cutinases e PETases bacterianas (*IsPETase*, *LCC*, *TfCut2* e homólogos de Actinobacteria/Proteobacteria). Partir este cluster entre treino e teste violaria o princípio do *homology-reduced splitting* e introduziria fuga de informação (*data leakage*). Mantê-lo intacto e assumir o consequente desequilíbrio entre *folds* (Fold 1 com 71,6% positivos vs. Fold 3 com 28,9% positivos) é a postura metodologicamente correta.
 
 ---
 
@@ -54,6 +56,8 @@ Atualmente extraímos features bioquímicas da sequência primária (originalmen
 ## 4. Interpretação & Extensões Finais
 
 * Dos erros que o modelo comete aos 30% de identidade, que características biológicas têm as PETases que ele falha?
-  * **Estado:** *Em aberto (em investigação).*
+  * **Veredicto:** **Os erros partilhados (28 falsos negativos) concentram-se em linhagens divergentes (arqueias e metagenomas) e em enzimas com atividade secundária/promíscua em PET.**
+  * **Justificação:** Aos 30% de identidade, o *recall* de ambos os modelos fica próximo de ~0,70, refletindo a dificuldade em generalizar para famílias raras fora do clado canónico. Na análise de `06_biological_interpretation.ipynb`, os falsos negativos comuns incluem entradas arqueanas e metagenómicas (ex.: `PET46`, `204`, `211`) — com arquiteturas de tampa (*lid*) e composição de superfície distintas das cutinases bacterianas — bem como enzimas cuja atividade principal é noutro substrato e que exibem apenas atividade secundária em PET.
 * Para o estudo bónus (*zero-shot* noutros plásticos usando o modelo de PET), faz sentido biológico esperar melhor transferência para **PBAT/PEF** (aromáticos/cíclicos) do que para **PLA/PBS** (alifáticos)?
-  * **Estado:** *Em aberto (em investigação).*
+  * **Veredicto:** **Sim, faz total sentido químico e biológico — e os resultados do ESM-2 SVM confirmam exatamente essa hierarquia.**
+  * **Justificação:** A ligação produtiva do PET depende fortemente de interações hidrofóbicas e de $\pi$-$\pi$ stacking com o anel aromático de tereftalato (`Trp159`, `Trp185`, `Tyr87`). Poliésteres aromáticos ou semi-aromáticos (**PBAT**, **PEF**) partilham esta geometria rígida e são frequentemente hidrolisados pelas mesmas famílias enzimáticas, ao passo que poliésteres alifáticos (**PLA**, **PBS**) são flexíveis e sem anéis aromáticos, e os poliuretanos (**PUR**) envolvem ligações uretano quimicamente distintas. No `08_cross_polymer_zeroshot.ipynb`, o ESM-2 SVM reproduz exatamente esta ordem química: **36,36%** (4/11) em aromáticos/semi-aromáticos > **18,60%** (8/43) em alifáticos > **0,00%** (0/37) em PUR.

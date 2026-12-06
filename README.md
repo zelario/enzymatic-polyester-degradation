@@ -7,7 +7,7 @@
 1. `notebooks/01_data_curation.ipynb` — 317 verified PAZy PET positives + 317 harmonized, stratified UniProt Swiss-Prot `EC 3.1.1.*` negative controls (50/50 balance).
 2. `notebooks/02_homology_clustering.ipynb` — MMseqs2 sequence clustering at 70%, 50%, and 30% identity.
 3. `notebooks/03_features_models.ipynb` — 86-feature biological representation (Block 2), homology-split evaluation, three-block feature ablation, and projected feature importance audit.
-4. `notebooks/04_embeddings_trained_models.ipynb` — Frozen ESM-2 (650M) embedding evaluation across 70% → 50% → 30% homology splits.
+4. `notebooks/04_embeddings_models.ipynb` — Frozen ESM-2 (650M) embedding evaluation across 70% → 50% → 30% homology splits.
 5. `notebooks/05_model_comparison.ipynb` — Side-by-side comparison of manual features vs. ESM-2 embeddings, final model selection at 30% identity, and model export to `models/`.
 6. `notebooks/06_biological_interpretation.ipynb` — Error concordance, 30% mega-cluster fold shift, and false negative / false positive deep dive.
 7. `notebooks/07_external_generalization.ipynb` — External specificity stress test on 1,430 unseen UniProt Swiss-Prot enzymes (`< 30%` identity).
@@ -27,6 +27,5 @@ Figures exported from the executed notebooks live in `visualizations/`.
 
 ## Docs
 
-- [Notebook & Experiment Log](docs/NOTEBOOK.md)
 - [Biological Questions](docs/BIO_QUESTIONS.md)
-- [Agents & Architecture Guide](AGENTS.md)
+- [Defense Survival Kit](docs/SURVIVAL_KIT.md)

@@ -25,7 +25,7 @@ def evaluate_homology_models(
 ) -> pd.DataFrame:
     """Evaluate classifiers using StratifiedGroupKFold to prevent homology leakage.
 
-    Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
+    Used in: notebooks/03_features_models.ipynb & 04_embeddings_models.ipynb
 
     All scaling and optional PCA are fitted strictly inside each training fold.
 
@@ -129,7 +129,7 @@ def evaluate_across_identity_thresholds(
 ) -> pd.DataFrame:
     """Evaluate models across 70%, 50%, and 30% sequence identity cluster splits.
 
-    Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
+    Used in: notebooks/03_features_models.ipynb & 04_embeddings_models.ipynb
 
     Parameters
     ----------
@@ -249,90 +249,6 @@ def compute_projected_feature_importance(
     )
 
     return importance_df
-
-
-def evaluate_30_percent_stability(
-    features: np.ndarray | pd.DataFrame,
-    target: pd.Series,
-    cluster_groups: pd.Series,
-    pca_components: int,
-    cross_validation_folds: int = 5,
-    random_seed: int = 42,
-) -> pd.DataFrame:
-    """Compute per-fold metrics at 30% identity to measure fold-to-fold stability.
-
-    Used in: notebooks/05_model_comparison.ipynb
-
-    Parameters
-    ----------
-    features : array-like or pandas.DataFrame
-        Input feature or embedding matrix.
-    target : pandas.Series
-        Binary target labels.
-    cluster_groups : pandas.Series
-        Cluster IDs at 30% sequence identity.
-    pca_components : int
-        Number of PCA components applied inside each fold.
-    cross_validation_folds : int, optional
-        Number of cross-validation folds (default is 5).
-    random_seed : int, optional
-        Random seed (default is 42).
-
-    Returns
-    -------
-    stability_df : pandas.DataFrame
-        Summary table with f1_mean, f1_std, roc_auc_mean, roc_auc_std, and accuracy_mean.
-    """
-
-    cross_validator = StratifiedGroupKFold(
-        n_splits=cross_validation_folds, shuffle=True, random_state=random_seed
-    )
-    models = {
-        "Logistic Regression": make_pipeline(
-            StandardScaler(),
-            PCA(n_components=pca_components, random_state=random_seed),
-            LogisticRegression(max_iter=1000, C=1.0, random_state=random_seed),
-        ),
-        "Histogram Gradient Boosting": make_pipeline(
-            StandardScaler(),
-            PCA(n_components=pca_components, random_state=random_seed),
-            HistGradientBoostingClassifier(
-                max_iter=100,
-                learning_rate=0.05,
-                max_depth=3,
-                min_samples_leaf=20,
-                l2_regularization=1.0,
-                random_state=random_seed,
-            ),
-        ),
-        "SVM (RBF)": make_pipeline(
-            StandardScaler(),
-            PCA(n_components=pca_components, random_state=random_seed),
-            SVC(kernel="rbf", C=1.0, gamma="scale", random_state=random_seed),
-        ),
-    }
-
-    records = []
-    for model_name, pipeline in models.items():
-        cv_results = cross_validate(
-            pipeline,
-            features,
-            target,
-            groups=cluster_groups,
-            cv=cross_validator,
-            scoring=["f1", "roc_auc", "accuracy"],
-        )
-        records.append(
-            {
-                "model": model_name,
-                "f1_mean": round(float(cv_results["test_f1"].mean()), 4),
-                "f1_std": round(float(cv_results["test_f1"].std()), 4),
-                "roc_auc_mean": round(float(cv_results["test_roc_auc"].mean()), 4),
-                "roc_auc_std": round(float(cv_results["test_roc_auc"].std()), 4),
-                "accuracy_mean": round(float(cv_results["test_accuracy"].mean()), 4),
-            }
-        )
-    return pd.DataFrame(records)
 
 
 def collect_out_of_fold_predictions(

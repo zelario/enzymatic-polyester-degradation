@@ -1,11 +1,7 @@
-from collections import Counter
 from pathlib import Path
 import shutil
 import subprocess
 import pandas as pd
-from sklearn.cluster import AgglomerativeClustering
-from sklearn.feature_extraction import DictVectorizer
-from sklearn.preprocessing import normalize
 
 
 def _find_mmseqs_executable() -> str | None:
@@ -129,60 +125,6 @@ def run_mmseqs2_clustering(
     return cluster_table.set_index("member_id")["cluster_id"]
 
 
-def cluster_sequences_by_kmers(
-    dataset: pd.DataFrame,
-    min_sequence_similarity: float = 0.3,
-    kmer_size: int = 3,
-    id_column: str = "protein_id",
-    sequence_column: str = "sequence",
-) -> pd.Series:
-    """Cluster protein sequences using normalized k-mer cosine distance.
-
-    Used in: notebooks/02_homology_clustering.ipynb
-
-    Fallback clustering method used locally when MMseqs2 is unavailable.
-
-    Parameters
-    ----------
-    dataset : pandas.DataFrame
-        DataFrame containing protein IDs and amino acid sequences.
-    min_sequence_similarity : float, optional
-        Minimum cosine similarity threshold for merging clusters (default is 0.3).
-    kmer_size : int, optional
-        Length of amino acid k-mers (default is 3).
-    id_column : str, optional
-        Column name for protein identifiers (default is "protein_id").
-    sequence_column : str, optional
-        Column name for amino acid sequences (default is "sequence").
-
-    Returns
-    -------
-    cluster_series : pandas.Series
-        Series indexed by protein_id mapping to integer cluster_id.
-    """
-    kmer_profiles = [
-        Counter(
-            sequence[position : position + kmer_size]
-            for position in range(max(len(sequence) - kmer_size + 1, 0))
-        )
-        for sequence in dataset[sequence_column]
-    ]
-
-    vectorizer = DictVectorizer(sparse=True)
-    kmer_matrix = vectorizer.fit_transform(kmer_profiles)
-    normalized_matrix = normalize(kmer_matrix, norm="l2").toarray()
-
-    distance_threshold = 1.0 - min_sequence_similarity
-    clustering_model = AgglomerativeClustering(
-        n_clusters=None,
-        distance_threshold=distance_threshold,
-        metric="cosine",
-        linkage="average",
-    )
-    cluster_labels = clustering_model.fit_predict(normalized_matrix)
-    return pd.Series(cluster_labels, index=dataset[id_column].astype(str))
-
-
 def cluster_dataset_by_identity(
     dataset: pd.DataFrame,
     input_fasta_path: str | Path,
@@ -191,11 +133,9 @@ def cluster_dataset_by_identity(
     coverage: float = 0.8,
     id_column: str = "protein_id",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Assign homology cluster IDs across multiple sequence identity thresholds.
+    """Assign homology cluster IDs across multiple sequence identity thresholds using MMseqs2.
 
     Used in: notebooks/02_homology_clustering.ipynb
-
-    Uses MMseqs2 if available, otherwise falls back to k-mer cosine clustering.
 
     Parameters
     ----------
@@ -205,8 +145,8 @@ def cluster_dataset_by_identity(
         Path to the exported FASTA file for MMseqs2 clustering.
     output_directory : str or Path
         Directory for intermediate clustering outputs.
-    identity_thresholds : tuple of float, optional
-        Sequence identity thresholds to evaluate (default is (0.70, 0.50, 0.30)).
+    identity_thresholds : list of float, optional
+        Sequence identity thresholds to evaluate (default is [0.70, 0.50, 0.30]).
     coverage : float, optional
         Minimum alignment coverage for MMseqs2 (default is 0.80).
     id_column : str, optional
@@ -224,28 +164,19 @@ def cluster_dataset_by_identity(
 
     clustered_dataset = dataset.copy()
     clustered_dataset[id_column] = clustered_dataset[id_column].astype(str)
-    use_mmseqs2 = _find_mmseqs_executable() is not None
-    clustering_method = "MMseqs2" if use_mmseqs2 else "k-mer cosine clustering"
-    print(f"Clustering sequences using: {clustering_method}")
+    print("Clustering sequences using: MMseqs2")
 
     summary_records = []
     for threshold in identity_thresholds:
         identity_percent = int(threshold * 100)
         column_name = f"cluster_id_{identity_percent}"
 
-        if use_mmseqs2:
-            cluster_mapping = run_mmseqs2_clustering(
-                input_fasta_path=input_fasta_path,
-                output_directory=output_directory,
-                min_sequence_identity=threshold,
-                coverage=coverage,
-            )
-        else:
-            cluster_mapping = cluster_sequences_by_kmers(
-                dataset=clustered_dataset,
-                min_sequence_similarity=threshold,
-                id_column=id_column,
-            )
+        cluster_mapping = run_mmseqs2_clustering(
+            input_fasta_path=input_fasta_path,
+            output_directory=output_directory,
+            min_sequence_identity=threshold,
+            coverage=coverage,
+        )
 
         clustered_dataset[column_name] = clustered_dataset[id_column].map(
             cluster_mapping
@@ -255,7 +186,7 @@ def cluster_dataset_by_identity(
         summary_records.append(
             {
                 "threshold": f"{identity_percent}%",
-                "method": clustering_method,
+                "method": "MMseqs2",
                 "total_clusters": len(cluster_sizes),
                 "singleton_clusters": int((cluster_sizes == 1).sum()),
                 "largest_cluster_size": int(cluster_sizes.max()),

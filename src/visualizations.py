@@ -273,7 +273,7 @@ def plot_metric_decay(
 ):
     """Plot model performance curves across 70% -> 50% -> 30% sequence identity splits.
 
-    Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
+    Used in: notebooks/03_features_models.ipynb & 04_embeddings_models.ipynb
 
     Parameters
     ----------
@@ -322,7 +322,7 @@ def plot_strict_threshold_heatmap(
 ):
     """Plot a heatmap of all evaluation metrics at a specific identity threshold.
 
-    Used in: notebooks/03_features_models.ipynb & 04_embeddings_trained_models.ipynb
+    Used in: notebooks/03_features_models.ipynb & 04_embeddings_models.ipynb
 
     Parameters
     ----------

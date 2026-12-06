@@ -1,4 +1,7 @@
+import math
+
 import pandas as pd
+from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
 STANDARD_AMINO_ACIDS = list("ACDEFGHIKLMNPQRSTVWY")
 
@@ -6,7 +9,7 @@ STANDARD_AMINO_ACIDS = list("ACDEFGHIKLMNPQRSTVWY")
 def calculate_amino_acid_composition(sequence: str) -> dict:
     """Calculate relative frequencies of the 20 standard amino acids for a sequence.
 
-    Used in: notebooks/00_scope_exploration.ipynb
+    Used internally by calculate_regional_composition.
 
     Parameters
     ----------
@@ -34,38 +37,6 @@ def calculate_amino_acid_composition(sequence: str) -> dict:
         for amino_acid in STANDARD_AMINO_ACIDS
     }
 
-
-def extract_sequence_features(
-    dataset: pd.DataFrame, sequence_column: str = "sequence"
-) -> pd.DataFrame:
-    """Build the baseline sequence-length and amino acid composition feature matrix.
-
-    Used in: notebooks/00_scope_exploration.ipynb
-
-    Parameters
-    ----------
-    dataset : pandas.DataFrame
-        DataFrame containing protein sequences.
-    sequence_column : str, optional
-        Column name containing amino acid sequences (default is "sequence").
-
-    Returns
-    -------
-    features_df : pandas.DataFrame
-        Numeric feature matrix (sequence_length + 20 AAC columns).
-    """
-    composition_records = [
-        calculate_amino_acid_composition(seq) for seq in dataset[sequence_column]
-    ]
-    features_dataframe = pd.DataFrame(composition_records, index=dataset.index)
-    features_dataframe["sequence_length"] = dataset[sequence_column].str.len()
-
-    return features_dataframe
-
-
-import math
-
-from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
 REDUCED_AMINO_ACID_GROUPS = {
     "hydrophobic": "AILMV",

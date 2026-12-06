@@ -1,4 +1,3 @@
-from collections import Counter
 import io
 import json
 import os
@@ -8,9 +7,6 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 import pandas as pd
-from sklearn.feature_extraction import DictVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
-from sklearn.preprocessing import normalize
 from src.clustering import _find_mmseqs_executable
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -117,57 +113,6 @@ def load_pazy_dataset(file_path: str = RAW_PAZY_PATH) -> pd.DataFrame:
         )
 
     return pd.DataFrame(records)
-
-
-def check_dataset_quality(dataset: pd.DataFrame) -> pd.Series:
-    """Compute summary quality-control metrics for a sequence dataset.
-
-    Used in: notebooks/01_data_curation.ipynb
-
-    Parameters
-    ----------
-    dataset : pandas.DataFrame
-        DataFrame containing protein_id, sequence, and sequence_length columns.
-
-    Returns
-    -------
-    quality_report : pandas.Series
-        Counts of total rows, missing IDs/sequences, duplicate sequences, and length range.
-    """
-
-    canonical_amino_acids = set("ACDEFGHIKLMNPQRSTVWY")
-    non_canonical_count = sum(
-        1 for sequence in dataset["sequence"] if set(sequence) - canonical_amino_acids
-    )
-
-    quality_summary = {
-        "Total enzymes": len(dataset),
-        "Unique sequences": dataset["sequence"].nunique(),
-        "With UniProt ID": (
-            dataset["uniprot_accession"].notna().sum()
-            if "uniprot_accession" in dataset.columns
-            else None
-        ),
-        "Sequences with non-canonical amino acids": non_canonical_count,
-        "Mean sequence length": round(dataset["sequence_length"].mean(), 1),
-        "Min / Max sequence length": f"{dataset['sequence_length'].min()} - {dataset['sequence_length'].max()}",
-        "Reported on PET": (
-            dataset["reported_on_pet"].sum()
-            if "reported_on_pet" in dataset.columns
-            else 0
-        ),
-        "Reported on PUR": (
-            dataset["reported_on_pur"].sum()
-            if "reported_on_pur" in dataset.columns
-            else 0
-        ),
-        "Reported on PLA": (
-            dataset["reported_on_pla"].sum()
-            if "reported_on_pla" in dataset.columns
-            else 0
-        ),
-    }
-    return pd.Series(quality_summary)
 
 
 def extract_pazy_pet_positives(pazy_dataset: pd.DataFrame) -> pd.DataFrame:
@@ -400,11 +345,9 @@ def filter_pazy_homologs(
     min_sequence_identity: float = 0.70,
     coverage: float = 0.80,
 ) -> tuple[pd.DataFrame, int]:
-    """Remove candidate sequences sharing >= min_sequence_identity with a reference set.
+    """Remove candidate sequences sharing >= min_sequence_identity with a reference set using MMseqs2.
 
     Used in: notebooks/01_data_curation.ipynb
-
-    Uses MMseqs2 when available, with a k-mer cosine similarity fallback.
 
     Parameters
     ----------
@@ -428,91 +371,74 @@ def filter_pazy_homologs(
         return negative_candidates, 0
 
     mmseqs_executable = _find_mmseqs_executable()
+    if mmseqs_executable is None:
+        raise EnvironmentError("MMseqs2 binary ('mmseqs') not found in PATH.")
     matched_negative_ids: set[str] = set()
 
-    if mmseqs_executable is not None:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
-            neg_fasta = export_sequences_to_fasta(
-                negative_candidates, tmp_path / "negatives.fasta"
-            )
-            pazy_fasta = export_sequences_to_fasta(
-                pazy_dataset, tmp_path / "pazy_all.fasta"
-            )
-            neg_db = tmp_path / "negDB"
-            pazy_db = tmp_path / "pazyDB"
-            result_db = tmp_path / "searchDB"
-            search_tmp = tmp_path / "search_tmp"
-            search_tmp.mkdir(parents=True, exist_ok=True)
-            alignment_tsv = tmp_path / "alignments.tsv"
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        neg_fasta = export_sequences_to_fasta(
+            negative_candidates, tmp_path / "negatives.fasta"
+        )
+        pazy_fasta = export_sequences_to_fasta(
+            pazy_dataset, tmp_path / "pazy_all.fasta"
+        )
+        neg_db = tmp_path / "negDB"
+        pazy_db = tmp_path / "pazyDB"
+        result_db = tmp_path / "searchDB"
+        search_tmp = tmp_path / "search_tmp"
+        search_tmp.mkdir(parents=True, exist_ok=True)
+        alignment_tsv = tmp_path / "alignments.tsv"
 
-            subprocess.run(
-                [mmseqs_executable, "createdb", str(neg_fasta), str(neg_db)],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            subprocess.run(
-                [mmseqs_executable, "createdb", str(pazy_fasta), str(pazy_db)],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            subprocess.run(
-                [
-                    mmseqs_executable,
-                    "search",
-                    str(neg_db),
-                    str(pazy_db),
-                    str(result_db),
-                    str(search_tmp),
-                    "--min-seq-id",
-                    str(min_sequence_identity),
-                    "-c",
-                    str(coverage),
-                    "--cov-mode",
-                    "0",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            subprocess.run(
-                [
-                    mmseqs_executable,
-                    "convertalis",
-                    str(neg_db),
-                    str(pazy_db),
-                    str(result_db),
-                    str(alignment_tsv),
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            if alignment_tsv.exists() and alignment_tsv.stat().st_size > 0:
-                hits = pd.read_csv(
-                    alignment_tsv, sep="\t", header=None, usecols=[0], dtype=str
-                )
-                matched_negative_ids = set(hits[0].tolist())
-    else:
-        all_seqs = list(negative_candidates["sequence"]) + list(
-            pazy_dataset["sequence"]
+        subprocess.run(
+            [mmseqs_executable, "createdb", str(neg_fasta), str(neg_db)],
+            check=True,
+            capture_output=True,
+            text=True,
         )
-        kmer_profiles = [
-            Counter(seq[i : i + 3] for i in range(max(len(seq) - 2, 0)))
-            for seq in all_seqs
-        ]
-        kmer_matrix = normalize(
-            DictVectorizer(sparse=True).fit_transform(kmer_profiles), norm="l2"
+        subprocess.run(
+            [mmseqs_executable, "createdb", str(pazy_fasta), str(pazy_db)],
+            check=True,
+            capture_output=True,
+            text=True,
         )
-        n_neg = len(negative_candidates)
-        sim_matrix = cosine_similarity(kmer_matrix[:n_neg], kmer_matrix[n_neg:])
-        max_sim = sim_matrix.max(axis=1)
-        matched_indices = max_sim >= min_sequence_identity
-        matched_negative_ids = set(
-            negative_candidates.loc[matched_indices, "protein_id"].astype(str)
+        subprocess.run(
+            [
+                mmseqs_executable,
+                "search",
+                str(neg_db),
+                str(pazy_db),
+                str(result_db),
+                str(search_tmp),
+                "--min-seq-id",
+                str(min_sequence_identity),
+                "-c",
+                str(coverage),
+                "--cov-mode",
+                "0",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
         )
+        subprocess.run(
+            [
+                mmseqs_executable,
+                "convertalis",
+                str(neg_db),
+                str(pazy_db),
+                str(result_db),
+                str(alignment_tsv),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        if alignment_tsv.exists() and alignment_tsv.stat().st_size > 0:
+            hits = pd.read_csv(
+                alignment_tsv, sep="\t", header=None, usecols=[0], dtype=str
+            )
+            matched_negative_ids = set(hits[0].tolist())
 
     filtered = negative_candidates[
         ~negative_candidates["protein_id"].astype(str).isin(matched_negative_ids)
