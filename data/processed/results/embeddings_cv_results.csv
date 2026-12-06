@@ -1,0 +1,10 @@
+identity_threshold,model,accuracy,precision,recall,f1_score,roc_auc
+70%,Logistic Regression,0.9243,0.9276,0.9213,0.9243,0.9744
+50%,Logistic Regression,0.8691,0.899,0.8171,0.8535,0.9655
+30%,Logistic Regression,0.8511,0.8508,0.7399,0.7815,0.9147
+70%,Histogram Gradient Boosting,0.9101,0.9557,0.8613,0.9054,0.9676
+50%,Histogram Gradient Boosting,0.9217,0.9819,0.8505,0.9054,0.9708
+30%,Histogram Gradient Boosting,0.893,0.9491,0.6871,0.7637,0.94
+70%,SVM (RBF),0.9385,0.9762,0.8993,0.9359,0.9813
+50%,SVM (RBF),0.9296,0.9847,0.8621,0.915,0.9827
+30%,SVM (RBF),0.8979,0.9523,0.6958,0.7713,0.9418
