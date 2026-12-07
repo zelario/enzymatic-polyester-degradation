@@ -363,7 +363,7 @@ def plot_representation_comparison(
     threshold: str = "30%",
     title: str = "Features vs. Embeddings (30% Identity)",
 ):
-    """Plot a grouped bar chart comparing manual features vs. ESM-2 embeddings.
+    """Plot a grouped bar chart comparing manual features vs. embeddings.
 
     Used in: notebooks/05_model_comparison.ipynb
 
@@ -435,7 +435,7 @@ def plot_external_rates_by_group(
     melted["model"] = melted["model"].map(
         {
             "features_rate": "Manual Features (LR, PCA=30)",
-            "embeddings_rate": "ESM-2 Embeddings (SVM, PCA=50)",
+            "embeddings_rate": "Embeddings (SVM, PCA=50)",
         }
     )
 
@@ -508,3 +508,151 @@ def plot_feature_block_ablation(ablation_dataframe: pd.DataFrame):
 
     plt.tight_layout()
     plt.show()
+
+
+def plot_external_model_agreement(
+    external_scored: pd.DataFrame,
+    features_threshold: float = 0.5,
+    embeddings_threshold: float = 0.0,
+    save_path=None,
+):
+    """Plot 4-quadrant score comparison between Manual Features and Embeddings on external negatives.
+
+    Used in: notebooks/07_external_generalization.ipynb
+
+    Parameters
+    ----------
+    external_scored : pandas.DataFrame
+        External dataset with features_score, embeddings_score, features_pred,
+        embeddings_pred, and cohort columns.
+    features_threshold : float, optional
+        Decision threshold for Manual Features LR probability (default is 0.5).
+    embeddings_threshold : float, optional
+        Decision threshold for Embeddings SVM decision function (default is 0.0).
+    save_path : str or Path or None, optional
+        If provided, save the figure at 300 DPI to this path.
+    """
+    sns.set_theme(style="whitegrid", context="notebook")
+    figure, axis = plt.subplots(figsize=(10.5, 6.5))
+
+    cohort_palette = {
+        "Unseen Microbial Esterases (EC 3.1.1.*)": "#2b5c8f",
+        "Eukaryotic Esterases (EC 3.1.1.*)": "#e07a5f",
+        "Other Microbial Hydrolases (EC 3.* excl. 3.1.1.*)": "#2a9d8f",
+        "Non-Hydrolase Enzymes (EC 1,2,4,5,6)": "#8d99ae",
+    }
+
+    sns.scatterplot(
+        data=external_scored,
+        x="features_score",
+        y="embeddings_score",
+        hue="cohort",
+        hue_order=list(cohort_palette.keys()),
+        palette=cohort_palette,
+        alpha=0.72,
+        s=38,
+        edgecolor="white",
+        linewidth=0.3,
+        ax=axis,
+    )
+
+    axis.axvline(
+        features_threshold, color="#333333", linestyle="--", linewidth=1.1, alpha=0.8
+    )
+    axis.axhline(
+        embeddings_threshold, color="#333333", linestyle="--", linewidth=1.1, alpha=0.8
+    )
+
+    feat_fp = external_scored["features_pred"] == 1
+    emb_fp = external_scored["embeddings_pred"] == 1
+    n_both_correct = int((~feat_fp & ~emb_fp).sum())
+    n_both_wrong = int((feat_fp & emb_fp).sum())
+    n_only_feat_wrong = int((feat_fp & ~emb_fp).sum())
+    n_only_emb_wrong = int((~feat_fp & emb_fp).sum())
+    n_total = len(external_scored)
+
+    y_min, y_max = axis.get_ylim()
+    axis.set_xlim(-0.03, 1.03)
+    axis.set_ylim(y_min, max(y_max, 1.05))
+    y_min, y_max = axis.get_ylim()
+
+    box_style = dict(boxstyle="round,pad=0.35", facecolor="white", edgecolor="#cccccc", alpha=0.9)
+    axis.text(
+        0.02,
+        y_max - 0.04 * (y_max - y_min),
+        f"Only Embeddings Wrong (TN / FP)\nn = {n_only_emb_wrong}",
+        ha="left",
+        va="top",
+        fontsize=9,
+        fontweight="bold",
+        color="#111111",
+        bbox=box_style,
+    )
+    axis.text(
+        0.98,
+        y_max - 0.04 * (y_max - y_min),
+        f"Both Wrong (FP / FP)\nn = {n_both_wrong}",
+        ha="right",
+        va="top",
+        fontsize=9,
+        fontweight="bold",
+        color="#111111",
+        bbox=box_style,
+    )
+    axis.text(
+        0.02,
+        y_min + 0.04 * (y_max - y_min),
+        f"Both Correct (TN / TN)\nn = {n_both_correct}",
+        ha="left",
+        va="bottom",
+        fontsize=9,
+        fontweight="bold",
+        color="#111111",
+        bbox=box_style,
+    )
+    axis.text(
+        0.98,
+        y_min + 0.04 * (y_max - y_min),
+        f"Only Features Wrong (FP / TN)\nn = {n_only_feat_wrong}",
+        ha="right",
+        va="bottom",
+        fontsize=9,
+        fontweight="bold",
+        color="#111111",
+        bbox=box_style,
+    )
+
+    axis.set_title(
+        f"Embeddings Reject {n_only_feat_wrong}/{n_only_feat_wrong + n_both_wrong} "
+        f"Manual-Feature False Positives on Unseen Enzymes",
+        fontweight="bold",
+        fontsize=12,
+        pad=22,
+    )
+    axis.text(
+        0.5,
+        1.02,
+        f"External specificity stress test (n = {n_total:,} unseen Swiss-Prot negatives; "
+        f"thresholds: LR >= {features_threshold:.2f}, SVM >= {embeddings_threshold:.2f})",
+        transform=axis.transAxes,
+        ha="center",
+        va="bottom",
+        fontsize=9.5,
+        color="#555555",
+    )
+    axis.set_xlabel("Manual Features (LR) Predicted Probability")
+    axis.set_ylabel("Embeddings (SVM RBF) Decision Score")
+    axis.legend(
+        title="External Cohort",
+        frameon=True,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.13),
+        ncol=2,
+        fontsize=8.5,
+    )
+    sns.despine(ax=axis)
+    plt.tight_layout()
+    if save_path is not None:
+        figure.savefig(save_path, dpi=300, bbox_inches="tight")
+    plt.show()
+
