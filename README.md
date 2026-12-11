@@ -27,5 +27,6 @@ Figures exported from the executed notebooks live in `visualizations/`.
 
 ## Docs
 
+- [Final Defense Presentation (Google Slides)](https://docs.google.com/presentation/d/1ExNv5KGmleXTBaTCTVf2M2xgNRd7_ruTCUHMxK_LgO0/edit)
 - [Biological Questions](docs/BIO_QUESTIONS.md)
 - [Defense Survival Kit](docs/SURVIVAL_KIT.md)
