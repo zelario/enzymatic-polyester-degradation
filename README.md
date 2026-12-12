@@ -28,5 +28,5 @@ Figures exported from the executed notebooks live in `visualizations/`.
 
 ## Docs
 
-- [Final Report (Paper)](docs/Enzymatic_PET_Degradation_Paper.docx)
+- [Final Report (Paper)](docs/Enzymatic_PET_Degradation_Paper.pdf)
 - [Final Defense Presentation (Google Slides)](https://docs.google.com/presentation/d/1ExNv5KGmleXTBaTCTVf2M2xgNRd7_ruTCUHMxK_LgO0/edit)
