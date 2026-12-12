@@ -21,12 +21,12 @@ Figures exported from the executed notebooks live in `visualizations/`.
 - **Google Colab:** Open the desired notebook from GitHub in [Google Colab](https://colab.research.google.com/).
 - **Locally:**
   ```bash
-  pip install biopython scikit-learn pandas numpy matplotlib seaborn
+  pip install -r requirements.txt
   jupyter lab
   ```
+  Note: Re-running data curation or homology clustering from scratch (`01_data_curation.ipynb` and `02_homology_clustering.ipynb`) also requires the external [MMseqs2](https://github.com/soedinglab/MMseqs2) binary (`mmseqs`) in `PATH`. Pre-computed datasets, embeddings, and models are already tracked for notebooks 03–08.
 
 ## Docs
 
+- [Final Report (Paper)](docs/Enzymatic_PET_Degradation_Paper.docx)
 - [Final Defense Presentation (Google Slides)](https://docs.google.com/presentation/d/1ExNv5KGmleXTBaTCTVf2M2xgNRd7_ruTCUHMxK_LgO0/edit)
-- [Biological Questions](docs/BIO_QUESTIONS.md)
-- [Defense Survival Kit](docs/SURVIVAL_KIT.md)

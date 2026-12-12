@@ -462,6 +462,7 @@ def plot_external_rates_by_group(
         label.get_text().replace(" (", "\n(").replace(" / ", " /\n")
         for label in axis.get_xticklabels()
     ]
+    axis.set_xticks(axis.get_xticks())
     axis.set_xticklabels(wrapped_labels)
     axis.legend(title="Model", frameon=True, loc="upper right")
     plt.tight_layout()

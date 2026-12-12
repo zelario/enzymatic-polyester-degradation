@@ -206,9 +206,9 @@ def fetch_uniprot_negative_hydrolases(
     max_records : int, optional
         Maximum number of records per taxonomic query (default is 500).
     min_length : int, optional
-        Minimum sequence length filter (default is 200).
+        Minimum sequence length filter (default is 176).
     max_length : int, optional
-        Maximum sequence length filter (default is 450).
+        Maximum sequence length filter (default is 770).
     cache_path : str, optional
         Path to cache the downloaded UniProt TSV file.
 
@@ -315,9 +315,9 @@ def harmonize_sequences_and_lengths(
     dataset : pandas.DataFrame
         Input DataFrame with a sequence column.
     min_length : int, optional
-        Minimum allowed sequence length after harmonization (default is 176).
+        Minimum allowed sequence length after harmonization (default is None).
     max_length : int, optional
-        Maximum allowed sequence length after harmonization (default is 770).
+        Maximum allowed sequence length after harmonization (default is None).
     strip_initial_methionine : bool, optional
         Whether to strip a leading 'M' residue to remove N-terminal bias (default is True).
 
@@ -470,9 +470,9 @@ def build_curated_pet_dataset(
     negative_controls : pandas.DataFrame
         UniProt EC 3.1.1.* negative control candidates.
     min_length : int, optional
-        Minimum sequence length (default is 176).
+        Minimum sequence length (default is None).
     max_length : int, optional
-        Maximum sequence length (default is 770).
+        Maximum sequence length (default is None).
     strip_initial_methionine : bool, optional
         Whether to strip leading 'M' residues (default is True).
     balance_classes : bool, optional
@@ -673,7 +673,7 @@ def build_external_uniprot_screening_dataset(
 ) -> pd.DataFrame:
     """Build a stratified external UniProt Swiss-Prot specificity screening dataset.
 
-    Used in: notebooks/07_external_generalization.ipynb
+    Generates data/processed/external/uniprot_external_screening.csv for notebooks/07_external_generalization.ipynb.
 
     Fetches 4 biological cohorts, harmonizes sequences, enforces strict Python EC
     validation, and excludes overlaps or >= 30% identity homologs to PET training.
@@ -823,7 +823,7 @@ def build_pazy_non_pet_zeroshot_dataset(
 ) -> pd.DataFrame:
     """Build the held-out PAZy non-PET dataset for cross-polymer zero-shot testing.
 
-    Used in: notebooks/07_external_generalization.ipynb
+    Generates data/processed/external/pazy_non_pet_zeroshot.csv for notebooks/08_cross_polymer_zeroshot.ipynb.
 
     Categorizes enzymes by polymer chemistry and computes max sequence identity
     to PET training positives via MMseqs2.
