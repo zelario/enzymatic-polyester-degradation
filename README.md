@@ -14,7 +14,7 @@
 8. `notebooks/08_cross_polymer_zeroshot.ipynb` — Cross-polymer zero-shot generalization on 91 held-out PAZy non-PET polyester and polyurethane enzymes.
 9. `notebooks/helpers/esm2_embeddings.ipynb` — Standalone Colab/GPU helper for extracting frozen ESM-2 embeddings.
 
-Figures exported from the executed notebooks live in `visualizations/`.
+Reusable pipeline modules live in `src/` (`data.py`, `clustering.py`, `features.py`, `models.py`, `visualizations.py`), pre-computed datasets and embeddings in `data/processed/`, exported models in `models/`, and figures in `visualizations/`.
 
 ## Running
 
@@ -29,4 +29,4 @@ Figures exported from the executed notebooks live in `visualizations/`.
 ## Docs
 
 - [Final Report (Paper)](docs/Enzymatic_PET_Degradation_Paper.pdf)
-- [Final Defense Presentation (Google Slides)](https://docs.google.com/presentation/d/1ExNv5KGmleXTBaTCTVf2M2xgNRd7_ruTCUHMxK_LgO0/edit)
+- [Biological Investigation (PT)](docs/Investigação%20Biológica.pdf)
