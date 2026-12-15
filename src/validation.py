@@ -46,6 +46,20 @@ def load_embeddings(
 ) -> np.ndarray:
     """Verify the complete ID order before returning a numeric layer -1 matrix."""
     validate_dataset(dataset, external=bool(prefix))
+    if prefix == "uniprot_external_screening_":
+        if "cohort" not in dataset or dataset["cohort"].isna().any():
+            raise ValueError("Missing external cohort")
+    if prefix == "pazy_non_pet_zeroshot_":
+        if (
+            "polymer_category" not in dataset
+            or dataset["polymer_category"].isna().any()
+        ):
+            raise ValueError("Missing polymer category")
+        if (
+            "max_pet_identity" not in dataset
+            or not dataset["max_pet_identity"].between(0, 1).all()
+        ):
+            raise ValueError("Expected fractional max_pet_identity values")
     ids = pd.read_csv(directory / f"{prefix}protein_ids.csv", dtype=str)
     if (
         "protein_id" not in ids

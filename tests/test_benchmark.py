@@ -128,3 +128,23 @@ def test_archived_models(curated, name, size):
         assert grouped.loc["Aromatic / Semi-Aromatic Polyesters"].tolist() == [4, 4]
         assert grouped.loc["Aliphatic Polyesters"].tolist() == [6, 8]
         assert grouped.loc["Polyurethanes (PUR)"].tolist() == [4, 0]
+
+
+@pytest.mark.filterwarnings("error:.*set_ticklabels.*:UserWarning")
+def test_external_tick_labels(monkeypatch):
+    from src import visualizations as plots
+
+    monkeypatch.setattr(plots.plt, "show", lambda: None)
+    rates = pd.DataFrame(
+        {
+            "group": ["A (first)", "B / C"],
+            "features_rate": [1.0, 2.0],
+            "embeddings_rate": [2.0, 3.0],
+        }
+    )
+    plots.plot_external_rates_by_group(rates, "group", "Rate", "Screen")
+    try:
+        labels = plots.plt.gca().get_xticklabels()
+        assert [label.get_text() for label in labels] == ["A\n(first)", "B /\nC"]
+    finally:
+        plots.plt.close()
