@@ -1,5 +1,6 @@
 from pathlib import Path
 import shutil
+import tempfile
 import subprocess
 import pandas as pd
 
@@ -58,11 +59,11 @@ def run_mmseqs2_clustering(
         raise EnvironmentError("MMseqs2 binary ('mmseqs') not found in PATH.")
 
     identity_percent = int(min_sequence_identity * 100)
-    run_directory = Path(output_directory) / f"mmseqs_id{identity_percent}"
+    Path(output_directory).mkdir(parents=True, exist_ok=True)
+    run_directory = Path(
+        tempfile.mkdtemp(prefix=f"mmseqs_id{identity_percent}_", dir=output_directory)
+    )
     temporary_directory = run_directory / "tmp"
-    if run_directory.exists():
-        shutil.rmtree(run_directory, ignore_errors=True)
-    run_directory.mkdir(parents=True, exist_ok=True)
     temporary_directory.mkdir(parents=True, exist_ok=True)
 
     sequence_db = run_directory / "sequenceDB"
@@ -178,6 +179,15 @@ def cluster_dataset_by_identity(
             coverage=coverage,
         )
 
+        ids = clustered_dataset[id_column]
+        if (
+            not ids.is_unique
+            or not cluster_mapping.index.is_unique
+            or set(ids) != set(cluster_mapping.index)
+        ):
+            raise ValueError(
+                f"Cluster members differ from dataset IDs at {identity_percent}%"
+            )
         clustered_dataset[column_name] = clustered_dataset[id_column].map(
             cluster_mapping
         )

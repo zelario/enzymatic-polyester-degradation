@@ -14,6 +14,18 @@ from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.svm import SVC
 
 
+def _group_splits(cv, features, target, groups):
+    """Reject incomplete assignments and leakage before fitting any estimator."""
+    groups = np.asarray(groups)
+    if pd.isna(groups).any():
+        raise ValueError("Missing homology group")
+    splits = list(cv.split(features, target, groups))
+    for train, valid in splits:
+        if np.intersect1d(groups[train], groups[valid]).size:
+            raise ValueError("Homology group shared by training and validation")
+    return splits
+
+
 def evaluate_homology_models(
     features: np.ndarray | pd.DataFrame,
     target: pd.Series,
@@ -93,15 +105,16 @@ def evaluate_homology_models(
             name: clf for name, clf in candidate_models.items() if name in model_names
         }
 
+    splits = _group_splits(cross_validator, features, target, cluster_groups)
     evaluation_records = []
     for model_name, classifier in candidate_models.items():
         cv_results = cross_validate(
             classifier,
             features,
             target,
-            groups=cluster_groups,
-            cv=cross_validator,
+            cv=splits,
             scoring=metric_names,
+            error_score="raise",
         )
         evaluation_records.append(
             {
@@ -216,8 +229,8 @@ def compute_projected_feature_importance(
     feature_names = list(features_df.columns)
     fold_weights = []
 
-    for train_idx, _ in cross_validator.split(
-        features_df, target, groups=cluster_groups
+    for train_idx, _ in _group_splits(
+        cross_validator, features_df, target, cluster_groups
     ):
         steps = [StandardScaler()]
         if pca_components is not None:
@@ -299,7 +312,7 @@ def collect_out_of_fold_predictions(
     fold_rows = []
 
     for fold_index, (train_idx, test_idx) in enumerate(
-        cross_validator.split(feature_values, target_values, groups=cluster_groups),
+        _group_splits(cross_validator, feature_values, target_values, cluster_groups),
         start=1,
     ):
         if model_type == "logistic_regression":
@@ -446,7 +459,7 @@ def save_final_pet_models(
 def load_final_pet_models(
     models_dir: str | Path = Path("models"),
 ):
-    """Load the two pre-trained final PET pipelines from disk.
+    """Load trusted PET pipelines only. Joblib can execute arbitrary code.
 
     Used in: notebooks/05_model_comparison.ipynb, 07_external_generalization.ipynb & 08_cross_polymer_zeroshot.ipynb
 

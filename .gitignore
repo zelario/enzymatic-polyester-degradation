@@ -36,3 +36,9 @@ desktop.ini
 *.gslides
 Enzymatic_PET_Degradation_Paper.docx
 docs/Enzymatic_PET_Degradation_Paper.docx
+
+# Local configuration and tooling
+.env
+.env.*
+.vscode/
+.ruff_cache/

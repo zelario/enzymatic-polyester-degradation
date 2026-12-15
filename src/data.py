@@ -573,7 +573,7 @@ def build_curated_pet_dataset(
             selected_indices.extend(chosen)
             used_indices.update(chosen)
 
-        # Fill any shortfall from nearest length_bin within same domain, then global pool
+        # Fill any shortfall from the remaining global pool
         shortfall = len(positives) - len(selected_indices)
         if shortfall > 0:
             remaining_pool = clean_negatives[~clean_negatives.index.isin(used_indices)]
@@ -879,7 +879,10 @@ def build_pazy_non_pet_zeroshot_dataset(
     max_identity_map: dict[str, float] = {}
     mmseqs_executable = _find_mmseqs_executable()
 
-    if mmseqs_executable is not None and len(non_pet) > 0:
+    if mmseqs_executable is None:
+        raise EnvironmentError("MMseqs2 is required to calculate max_pet_identity")
+
+    if len(non_pet) > 0:
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
             query_fasta = export_sequences_to_fasta(non_pet, tmp_path / "query.fasta")
