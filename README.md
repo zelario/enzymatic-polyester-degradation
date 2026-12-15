@@ -2,7 +2,7 @@
 
 > *"How accurately can sequence-based models predict enzymatic PET degradation across remote homology enzyme clusters?"*
 
-**[Read the Paper (PDF)](Enzymatic_PET_Degradation_Paper.pdf)**
+**[Read the Paper (PDF)](Enzymatic_PET_Degradation_Paper.pdf)** · [Data Sources & Reuse](data/README.md)
 
 ## Overview
 
@@ -35,6 +35,12 @@ Refitted on the full 634-sequence corpus without threshold tuning:
 
 We recommend frozen ESM-2 embeddings with an RBF SVM as the primary screening filter, paired with Logistic Regression on biochemical descriptors when feature-level attribution is needed.
 
+![Cross-polymer zero-shot transfer](visualizations/08_cross_polymer_zeroshot_recall.png)
+
+### Limitations
+
+Sequence clusters approximate homology and do not strictly define enzyme families. One 30% cluster contains 157 of the 317 positives, making fold scores sensitive to cluster distribution. Negative controls rely on putative annotations and artificial 1:1 balance, so external and zero-shot calls identify candidates for experimental validation rather than proving activity or substrate specificity.
+
 ## Repository Structure
 
 ```text
@@ -44,6 +50,7 @@ We recommend frozen ESM-2 embeddings with an RBF SVM as the primary screening fi
 │   └── helpers/esm2_embeddings.ipynb     # Standalone Colab/GPU ESM-2 extraction helper
 ├── src/                                  # Reusable pipeline modules (data, clustering, features, models, visualizations)
 ├── data/
+│   ├── README.md                         # Data provenance, reuse terms, and rebuild guide
 │   ├── raw/                              # Raw PAZy JSON and UniProt TSV sources
 │   └── processed/                        # Curated datasets, frozen ESM-2 embeddings, CV results, external sets
 ├── models/                               # Exported final models (.joblib)
@@ -66,13 +73,18 @@ We recommend frozen ESM-2 embeddings with an RBF SVM as the primary screening fi
 
 ## Running
 
-- **Google Colab:** Open any notebook directly from GitHub in [Google Colab](https://colab.research.google.com/).
+- **Google Colab:** Open any notebook from GitHub in [Google Colab](https://colab.research.google.com/) and run this setup cell before the first import:
+  ```python
+  !git clone https://github.com/zelario/enzymatic-polyester-degradation.git
+  %cd /content/enzymatic-polyester-degradation
+  %pip install -q -r requirements.txt
+  ```
 - **Locally:**
   ```bash
   pip install -r requirements.txt
   jupyter lab
   ```
-  Pre-computed datasets, ESM-2 embeddings, and exported models are tracked in the repository, so notebooks `03` through `08` run out of the box. Re-running data curation or homology clustering from scratch (`01` and `02`) requires [MMseqs2](https://github.com/soedinglab/MMseqs2) (`mmseqs`) on `PATH`.
+  Pre-computed datasets, ESM-2 embeddings, and exported models are tracked in the repository, so notebooks `03` through `08` run out of the box without a GPU or MMseqs2. Re-running data curation or homology clustering from scratch (`01` and `02`) requires [MMseqs2](https://github.com/soedinglab/MMseqs2) (`mmseqs`) on `PATH`.
 
 ## Authors
 
@@ -81,4 +93,4 @@ Faculty of Sciences and Technology, University of Coimbra, Portugal
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Code is released under the [MIT License](LICENSE). See [data/README.md](data/README.md) for source data attribution and reuse terms (UniProt CC BY 4.0 and PAZy citation).
