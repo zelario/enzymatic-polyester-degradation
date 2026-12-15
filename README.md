@@ -8,21 +8,21 @@
 
 Screening environmental hydrolases for polyethylene terephthalate (PET) degradation in the lab is slow, and newly sequenced candidates often share less than 30% sequence identity with known PETases.
 
-This project benchmarks two sequence-based representations across increasingly strict homology splits (70%, 50%, and 30% sequence identity clustered with MMseqs2 and evaluated via 5-fold Stratified Group K-Fold):
+This project benchmarks two sequence-based representations under strict **30% sequence identity** clustering (MMseqs2 + 5-fold Stratified Group K-Fold, with 70% and 50% splits as homology-decay baselines):
 
 - **Handcrafted biochemical descriptors (86 features):** amino acid composition, physicochemical properties, structural propensity, and catalytic/surface descriptors.
 - **Frozen protein language model embeddings (1,280 dimensions):** mean-pooled representations from `ESM-2 (650M)`.
 
 Both representations are trained with the same three classifiers (Logistic Regression, Histogram Gradient Boosting, and RBF SVM) on a balanced, source-harmonized corpus of **634 unique sequences**: 317 experimentally verified PET-degrading enzymes from [PAZy](https://pazy.eu/) and 317 putative negative microbial carboxylic ester hydrolases (`EC 3.1.1.*`) from UniProt Swiss-Prot.
 
-## Key Results
+## Key Results (30% Remote Homology)
 
-### Homology-Split Cross-Validation (Selected Models)
+Under the strict 30% identity split, where test sequences belong to unseen enzyme families, frozen ESM-2 embeddings outperform handcrafted descriptors across all ranking and precision metrics (both representations degrade from 70% and 50% down to 30%):
 
-| Representation & Model | 70% F1 / ROC-AUC | 50% F1 / ROC-AUC | 30% F1 / ROC-AUC | 30% Precision |
+| Representation & Model | F1 | ROC-AUC | Precision | Recall |
 | :--- | :---: | :---: | :---: | :---: |
-| **ESM-2 (650M) + RBF SVM (PCA=50)** | **0.936 / 0.981** | **0.915 / 0.983** | **0.771 / 0.942** | **0.952** |
-| Biochemical Features (86) + LR (PCA=30) | 0.891 / 0.951 | 0.860 / 0.938 | 0.713 / 0.867 | 0.743 |
+| **ESM-2 (650M) + RBF SVM (PCA=50)** | **0.771** | **0.942** | **0.952** | 0.696 |
+| Biochemical Features (86) + LR (PCA=30) | 0.713 | 0.867 | 0.743 | **0.709** |
 
 ![Model comparison at 30% sequence identity](visualizations/05_comparison_roc_auc_30pct.png)
 
