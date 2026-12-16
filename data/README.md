@@ -49,5 +49,12 @@ The optional helper uses PyTorch 2.15.0 and Transformers 5.27.1, smoke-tested on
 ## Attribution and redistribution
 
 - Credit the UniProt Consortium, [UniProtKB/Swiss-Prot](https://www.uniprot.org/help/publications). [UniProt terms](https://www.uniprot.org/help/license) permit redistribution of copyrightable database content under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Retain attribution, link the license and identify changes, including the filtering, normalization and sampling described above. Other rights may apply.
-- Cite [Feuerriegel et al., PAZy (2026)](https://doi.org/10.1093/nar/gkag1026) as requested by [PAZy](https://www.pazy.eu/). The [API](https://www.pazy.eu/api-docs) supports downloads. We could not verify an explicit redistribution license for the database in the [legal notice](https://www.pazy.eu/legal-notice). Confirm rights to redistribute the snapshot and derivatives with PAZy before further distribution.
 - The [ESM-2 checkpoint](https://huggingface.co/facebook/esm2_t33_650M_UR50D) lists MIT terms. Its weights are downloaded separately. The repository code license does not establish reuse rights for source records, derived artifacts or the paper.
+
+### PAZy
+
+Please cite [Feuerriegel et al. (2026), *PAZy: an expanded and actively maintained database of experimentally validated plastic-active enzymes*](https://doi.org/10.1093/nar/gkag1026), as requested by [PAZy](https://www.pazy.eu/about). The paper is published under CC BY 4.0. Its license covers the publication.
+
+The [re3data record for PAZy](https://www.re3data.org/repository/r3d100013766), last updated on 18 July 2025, links both the database and its data to [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). That record references the earlier PAZy site. The current [API documentation](https://www.pazy.eu/api-docs) and [legal notice](https://www.pazy.eu/legal-notice) do not explicitly confirm which license covers the 505-record JSON snapshot included here.
+
+If CC BY-SA 4.0 applies, retain attribution and license notices, link the license, identify modifications and follow [ShareAlike for shared adaptations](https://creativecommons.org/licenses/by-sa/4.0/legalcode.en#s4). The processing steps above describe our changes. For confirmation of the terms covering this snapshot, processed sequences and embeddings, contact the [PAZy team](https://www.pazy.eu/contact).
